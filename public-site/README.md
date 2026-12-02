@@ -11,6 +11,7 @@ npm run build
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 
+On Windows with the Python launcher, use `py` in place of `python3` for the last command.
 Open <http://localhost:8000>. After an edit, rebuild and refresh. In the Markdown, a `###` heading makes a step under **Get access** or a question under **Access help**.
 
 ## Deploy in Vercel

@@ -14,10 +14,19 @@ Keep [this guide on GitHub](https://github.com/UTMIST/Rain/blob/main/public-site
 
 On Windows, open **PowerShell** from Start. On macOS or Linux, open **Terminal**. If you need a key, run `ssh-keygen -t ed25519`. Press Enter for the default filename. If asked to overwrite an existing key, answer **no**.
 
-Copy your public key (use your filename if different).
+If you chose a different filename, use its `.pub` file below.
 
-- **Windows PowerShell** — `Get-Content "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard` copies it to your clipboard.
-- **macOS or Linux** — `cat ~/.ssh/id_ed25519.pub` prints it. Copy the entire line.
+**Windows PowerShell** — Copy the public key to your clipboard.
+
+```powershell
+Get-Content "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard
+```
+
+**macOS or Linux** — Print the public key, then copy the entire line.
+
+```sh
+cat ~/.ssh/id_ed25519.pub
+```
 
 Open [compute.utmist.ca](https://compute.utmist.ca/), verify your Misty email, and paste the key. Save the username Rain shows you.
 

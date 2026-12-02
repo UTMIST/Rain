@@ -81,13 +81,15 @@ h1 {
 .step-card p, details p { margin-top: .9rem; }
 pre { max-width: 100%; overflow-x: auto; background: var(--accent); color: var(--home-ink); border-radius: .5rem; padding: .9rem 1rem; }
 pre code { overflow-wrap: normal; }
+.step-card pre { white-space: pre-wrap; }
+.step-card pre code { overflow-wrap: anywhere; }
 .faq { border-top: 1px solid var(--border-brand); background: #f7f8ff; }
 .faq-inner { display: grid; grid-template-columns: 1fr 1.5fr; gap: 3rem; }
 details { border-bottom: 1px solid #d9d9d9; }
 details:first-child { border-top: 1px solid #d9d9d9; }
-summary { display: flex; justify-content: space-between; align-items: flex-start; gap: 1.25rem; padding: 1.25rem 0; min-height: 4rem; list-style: none; cursor: pointer; font-size: 1.125rem; font-weight: 500; line-height: 1.45; }
+summary { position: relative; padding: 1.25rem 2rem 1.25rem 0; min-height: 4rem; list-style: none; cursor: pointer; font-size: 1.125rem; font-weight: 500; line-height: 1.45; }
 summary::-webkit-details-marker { display: none; }
-summary span { color: var(--secondary); font-size: 1.5rem; line-height: 1; }
+summary span { position: absolute; top: 1.25rem; right: 0; color: var(--secondary); font-size: 1.5rem; line-height: 1; }
 details[open] summary span { transform: rotate(45deg); }
 .faq-items { min-width: 0; }
 details > div { padding-bottom: 1.25rem; }

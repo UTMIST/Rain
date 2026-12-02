@@ -1,0 +1,10 @@
+# Add this table to the host's persistent nftables configuration.
+table inet rain_ingress {
+    chain input {
+        type filter hook input priority -25; policy accept;
+        iifname "lo" return
+        tcp dport { 8080, 8081 } drop
+        iifname != "tailscale0" tcp dport { 22, 53, 80, 443 } drop
+        iifname != "tailscale0" udp dport { 53, 443 } drop
+    }
+}

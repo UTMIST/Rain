@@ -23,6 +23,7 @@ uv build
 ## Deploy on Slurm 
 
 Configure [managed OpenSSH keys](deploy/ssh/README.md) during the first deployment or migration.
+Follow the [private endpoint rollout](deploy/edge/README.md) to stage DNS, HTTPS and firewall changes.
 
 Use the automated deploy script [`deploy/deploy.sh`](deploy/deploy.sh):
 

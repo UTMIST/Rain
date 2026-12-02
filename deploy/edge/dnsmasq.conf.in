@@ -1,0 +1,8 @@
+# A dedicated restricted resolver for the exact compute.utmist.ca zone.
+listen-address=TAILNET_IPV4
+bind-interfaces
+no-resolv
+no-hosts
+local=/compute.utmist.ca/
+host-record=compute.utmist.ca,TAILNET_IPV4,60
+pid-file=

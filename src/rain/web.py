@@ -285,7 +285,8 @@ def load_env_file():
 def main(args=None):
     load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default=os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "0.0.0.0")))
+    parser.add_argument("--host", default=os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "127.0.0.1")))
+    parser.add_argument("--uds", help="Serve on a Unix socket in a proxy-only directory")
     parser.add_argument("--port", type=int, default=os.getenv("RAIN_WEB_PORT", os.getenv("PORT", "8080")))
     parser.add_argument("--gateway-url", default=os.getenv("MISTY_GATEWAY_URL", DEFAULT_GATEWAY_URL))
     parser.add_argument("--api-key", default=os.getenv("MISTY_GATEWAY_API_KEY", ""))
@@ -298,7 +299,11 @@ def main(args=None):
         MistyClient(options.gateway_url, options.api_key, options.environment),
         cluster=options.cluster, account=options.account, keys_dir=options.keys_dir,
     )
-    uvicorn.run(app, host=options.host, port=options.port)
+    if options.uds:
+        # Only the reverse proxy can traverse the socket's runtime directory.
+        uvicorn.run(app, uds=options.uds, forwarded_allow_ips="*")
+    else:
+        uvicorn.run(app, host=options.host, port=options.port)
 
 
 if __name__ == "__main__":

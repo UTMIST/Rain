@@ -29,14 +29,18 @@ To roll back the public page, use the saved deployment in this same project's
 Deployments list and select Instant Rollback when available. The private
 resolver can be rolled back independently.
 
-## Brand assets
+## Design sources
 
-The blue-and-white Misty logo was supplied by UTMIST for the compute guide.
-The wordmark comes from the UTMIST homepage. The typeface is
-Instrument Sans, distributed locally with its SIL Open Font License. The page
-uses the homepage's ink and indigo plus Misty's neutral interface colors.
-[UTMIST wordmark](https://github.com/UTMIST/UTMIST/tree/c7fe8cab6dab90e12b94e7cab63cfdfc605b8332/client/public/home-redesign)
-· [Misty colors](https://github.com/UTMIST/Misty/blob/aa83c5f1ac145083787da6ed7afd9569dee8618b/discord-bot/src/web/public/style.css)
+This static guide uses the homepage redesign from UTMIST/UTMIST at
+`c7fe8cab`. Its solid indigo section, selection highlight, Instrument Sans
+type scale, pill link with the original arrow, linked tiles and native FAQ
+rows are adapted to the compute onboarding steps. The UTMIST wordmark and
+arrow are served locally alongside the blue-and-white Misty logo supplied
+for this guide.
+
+[Homepage layout and FAQ](https://github.com/UTMIST/UTMIST/blob/c7fe8cab6dab90e12b94e7cab63cfdfc605b8332/client/src/features/public-site/pages/home-redesign.tsx)
+· [Mission palette and selection styles](https://github.com/UTMIST/UTMIST/blob/c7fe8cab6dab90e12b94e7cab63cfdfc605b8332/client/src/features/public-site/styles/home-redesign.css)
+· [Shared components](https://github.com/UTMIST/UTMIST/tree/c7fe8cab6dab90e12b94e7cab63cfdfc605b8332/client/src/shared/ui)
 · [Font license](site/fonts/OFL.txt)
 
 The public and private sites share a browser origin. Keep scripts, cookies,

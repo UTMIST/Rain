@@ -15,10 +15,10 @@ Use a Debian or Ubuntu compute node. Keep an administrator console open.
 
 ## Install Rain and its SSH key policy
 
-1. On upgrades, stop `rain-web` and `rain`. From a clean release checkout, run `uv build --wheel` then `sudo env NO_RESTART=1 ./deploy/deploy.sh`.
-2. Set the gateway URL, environment, API key, roster source, Slurm cluster and account in root-only `/etc/misty-slurm-sync/sync.env`. [Example settings](../sync.env.example) default to staging.
-3. Apply or verify the [managed SSH key policy](../ssh/README.md). Check for leftover keys before reusing a username. On an empty host, skip the key inventory.
-4. Check effective SSH settings for a member and an administrator before reloading OpenSSH. Start Rain after installing the socket below.
+1. Keep an administrator session and console open. Back up the SSH configuration and record the effective settings for your administrator. On an existing host, stop `rain-web` and `rain`. [Inventory the devices to preserve or prepare for re-registration](../ssh/README.md#migrate-an-existing-host) before installing. An empty host can skip the inventory.
+2. From a clean release checkout, run `uv build --wheel`, then `sudo env NO_RESTART=1 NO_SSHD_RELOAD=1 ./deploy/deploy.sh`. The installer writes the member SSH policy. Both flags keep the cutover under your control.
+3. Inspect the installed block. Run `sudo sshd -t`, then `sudo sshd -T -C user=LOGIN,host=localhost,addr=127.0.0.1` for a member and for your administrator. Compare the member settings with [rain.conf](../ssh/rain.conf) and the administrator settings with your backup. Once both pass, reload OpenSSH and verify a new administrator connection before closing the first.
+4. In root-only `/etc/misty-slurm-sync/sync.env`, configure the Misty gateway, environment, API key, roster source, Slurm cluster and account. The [example](../sync.env.example) defaults to staging. The socket service below sets `RAIN_SSH_HOST=compute.utmist.ca`. Update any older explicit hostname in `sync.env` so members get the correct SSH instructions.
 
 ## Start private DNS and the portal
 

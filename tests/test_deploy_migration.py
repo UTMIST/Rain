@@ -1,8 +1,9 @@
 import os
 from pathlib import Path
-import shutil
 import subprocess
-import sys
+import venv
+
+import pytest
 
 
 MIGRATE_SCRIPT = Path(__file__).resolve().parent.parent / "deploy" / "migrate-managed-ssh-keys.sh"
@@ -59,10 +60,10 @@ def _base_env(tmp_path: Path, sshd_bin: Path, keys_dir: Path) -> dict[str, str]:
 def test_migration_runs_once_and_is_idempotent(tmp_path):
     sshd = _write_fake_sshd(tmp_path)
     keys_dir = tmp_path / "keys"
-    keys_dir.mkdir(mode=0o777)
+    keys_dir.mkdir(mode=0o700)
     existing_pub = keys_dir / "msty-alice.pub"
     existing_pub.write_text("ssh-ed25519 AAAA alice@laptop\n", encoding="utf-8")
-    existing_pub.chmod(0o666)
+    existing_pub.chmod(0o600)
 
     sshd_config = tmp_path / "sshd_config"
     sshd_config.write_text("Port 22\nPubkeyAuthentication yes\n", encoding="utf-8")
@@ -72,6 +73,15 @@ def test_migration_runs_once_and_is_idempotent(tmp_path):
     bob_ssh = tmp_path / "home" / "msty-bob" / ".ssh"
     bob_ssh.mkdir(parents=True)
     (bob_ssh / "authorized_keys").write_text("ssh-ed25519 AAAA bob@laptop\n", encoding="utf-8")
+
+    # Older Rain kept the most recent public key centrally and both at home.
+    with passwd.open("a") as logins:
+        logins.write("msty-alice:x:30002:30002::/home/msty-alice:/bin/bash\n")
+    alice_ssh = tmp_path / "home" / "msty-alice" / ".ssh"
+    alice_ssh.mkdir(parents=True)
+    alice_ssh.joinpath("authorized_keys").write_text(
+        existing_pub.read_text() + "ssh-ed25519 BBBB alice@desktop\n"
+    )
 
     env = _base_env(tmp_path, sshd, keys_dir)
 
@@ -83,6 +93,8 @@ def test_migration_runs_once_and_is_idempotent(tmp_path):
     apply1 = subprocess.run(["bash", str(MIGRATE_SCRIPT), "--apply"], env=env, capture_output=True, text=True)
     assert apply1.returncode == 0, apply1.stderr
     assert "WARNING: msty-bob has" in apply1.stderr
+    assert "WARNING: msty-alice has" in apply1.stderr
+    assert existing_pub.read_text() == "ssh-ed25519 AAAA alice@laptop\n"
     assert not (keys_dir / "msty-bob.pub").exists()  # Never bulk-import home files
     assert (keys_dir.stat().st_mode & 0o777) == 0o755
     assert (existing_pub.stat().st_mode & 0o777) == 0o644
@@ -103,6 +115,27 @@ def test_migration_runs_once_and_is_idempotent(tmp_path):
     assert "already applied" in apply2.stdout
     assert sshd_config.read_text(encoding="utf-8") == updated_cfg
     assert len(list(tmp_path.glob("sshd_config.bak.rain-*"))) == 1
+
+
+@pytest.mark.parametrize("unsafe_path", ["directory", "key"])
+def test_migration_refuses_untrusted_store_before_changing_permissions(tmp_path, unsafe_path):
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    key = keys / "msty-alice.pub"
+    key.write_text("ssh-ed25519 AAAA laptop\n")
+    key.chmod(0o600)
+    path, mode = (keys, 0o777) if unsafe_path == "directory" else (key, 0o660)
+    path.chmod(mode)
+    config = tmp_path / "sshd_config"
+    config.write_text("Port 22\n")
+    env = _base_env(tmp_path, _write_fake_sshd(tmp_path), keys)
+    for action in ("--check", "--apply"):
+        result = subprocess.run(["bash", MIGRATE_SCRIPT, action], env=env, capture_output=True, text=True)
+        assert result.returncode == 1
+        assert "unsafe owner or permissions" in result.stderr
+        assert path.stat().st_mode & 0o777 == mode
+        assert config.read_text() == "Port 22\n"
+        assert not (tmp_path / "state" / "migrations").exists()
 
 
 def test_preconfigured_sshd_records_marker_without_duplicating_block(tmp_path):
@@ -156,23 +189,21 @@ def test_rollback_when_effective_sshd_check_fails(tmp_path):
 def test_legacy_installed_rain_triggers_check_exit_10(tmp_path):
     sshd = _write_fake_sshd(tmp_path)
     keys_dir = tmp_path / "keys"
+    keys_dir.mkdir(mode=0o755)
     sshd_config = tmp_path / "sshd_config"
     sshd_config.write_text("# BEGIN rain managed-ssh-keys\n", encoding="utf-8")
     marker_dir = tmp_path / "state" / "migrations"
     marker_dir.mkdir(parents=True)
     (marker_dir / "001-managed-ssh-keys.done").write_text("migration=001-managed-ssh-keys\n", encoding="utf-8")
 
-    venv_bin = tmp_path / "install" / "venv" / "bin"
-    venv_bin.mkdir(parents=True)
-    fake_py = venv_bin / "python"
-    site_pkg = tmp_path / "legacy_pkg"
-    (site_pkg / "rain").mkdir(parents=True)
-    (site_pkg / "rain" / "__init__.py").write_text("def install_authorized_key(): pass\n", encoding="utf-8")
-    fake_py.write_text(
-        f"#!/usr/bin/env bash\nPYTHONPATH={site_pkg} exec {shutil.which(sys.executable) or sys.executable} \"$@\"\n",
-        encoding="utf-8",
-    )
-    fake_py.chmod(0o755)
+    install_venv = tmp_path / "install" / "venv"
+    venv.EnvBuilder().create(install_venv)
+    python = install_venv / "bin" / "python"
+    site_pkg = Path(subprocess.check_output(
+        [python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True
+    ).strip())
+    (site_pkg / "rain").mkdir()
+    (site_pkg / "rain" / "__init__.py").write_text("def install_authorized_key(): pass\n")
 
     env = _base_env(tmp_path, sshd, keys_dir)
     check_legacy = subprocess.run(["bash", str(MIGRATE_SCRIPT), "--check"], env=env, capture_output=True, text=True)

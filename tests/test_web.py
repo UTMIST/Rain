@@ -87,7 +87,7 @@ def test_no_key_written_when_verification_fails(client, gateway, slurm_commands,
     with patch("rain.local_user_exists", side_effect=rain.UserConflict("conflicting Linux user")) as local:
         response = client.post("/api/verify-code", json=data)
     assert response.status_code == (409 if case == "conflicting_user" else 403)
-    assert not (tmp_path / "keys").exists()
+    assert not list((tmp_path / "keys").iterdir())
     assert not any(args[1:4] == ("-i", "add", "user") for args, _ in slurm_commands.call_args_list)
     assert local.called is (case == "conflicting_user")
 
@@ -97,7 +97,7 @@ def test_association_failure_does_not_install_key(client, slurm_commands, tmp_pa
     response = client.post("/api/verify-code", json={**VERIFY, "ssh_public_key": PUBLIC_KEY})
     assert response.status_code == 503
     assert "Could not provision Slurm access" in response.json()["detail"]
-    assert not (tmp_path / "keys").exists()
+    assert not list((tmp_path / "keys").iterdir())
 
 
 def test_private_key_is_never_forwarded_or_echoed(client, gateway):

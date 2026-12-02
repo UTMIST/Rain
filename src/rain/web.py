@@ -149,8 +149,6 @@ def configure_access(person_id, name, key, *, cluster, account, keys_dir):
 
     try:
         rain.save_ssh_key(username, key, keys_dir=keys_dir)
-        if not rain.install_authorized_key(username, key):
-            raise HTTPException(503, "Could not install the SSH public key.")
     except (OSError, rain.SyncError) as exc:
         raise HTTPException(503, "Could not save the SSH public key.") from exc
     return username
@@ -215,7 +213,10 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
     def check_permissions(data: PersonRequest) -> Permissions:
         person = eligibility(data.person_id)
         username = rain.username(data.person_id, name=data.name) if person.active else None
-        key = rain.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
+        try:
+            key = rain.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
+        except (OSError, rain.SyncError) as exc:
+            raise HTTPException(503, "Could not read the managed SSH key store.") from exc
         return Permissions(
             **person.model_dump(), **target, person_id=data.person_id, slurm_username=username,
             ssh_key_configured=key is not None, ssh_key_fingerprint=key["fingerprint"] if key else None,

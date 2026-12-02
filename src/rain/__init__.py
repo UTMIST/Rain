@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -280,96 +281,75 @@ def validate_ssh_public_key(raw_key: str) -> Tuple[bool, str, str, str]:
     return True, "", sanitized, fp
 
 
+@contextmanager
+def key_directory(keys_dir):
+    """Open the administrator-configured store. Its parents must be trusted."""
+    fd = os.open(keys_dir, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise SyncError("SSH key directory has unsafe ownership or permissions")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def read_keys(directory, filename):
+    try:
+        fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    except FileNotFoundError:
+        return []
+    with os.fdopen(fd, encoding="utf-8") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise SyncError("SSH key file has unsafe ownership or permissions")
+        return source.read().splitlines()
+
+
 def save_ssh_key(name: str, key_line: str, keys_dir: str = DEFAULT_KEYS_DIR) -> Path:
-    """Save user's public key to the central keys directory."""
+    """Atomically register a key in the managed OpenSSH store."""
     if not LABEL.fullmatch(name):
-        raise SyncError(f"invalid username for ssh key: {name}")
-    dir_path = Path(keys_dir)
-    try:
-        dir_path.mkdir(parents=True, exist_ok=True, mode=0o755)
-    except OSError:
-        fallback = Path.home() / ".rain" / "keys"
+        raise SyncError("invalid SSH username")
+    valid, error, key, _ = validate_ssh_public_key(key_line)
+    if not valid:
+        raise SyncError(error)
+    filename = f"{name}.pub"
+    with key_directory(keys_dir) as directory:
+        flock(directory, LOCK_EX)
+        lines = read_keys(directory, filename)
+        # Preserve other devices, including keys registered concurrently.
+        material = key.split()[:2]
+        keys = [key] + [line for line in lines if line.split()[:2] != material]
+        temporary = f".key-{secrets.token_hex(16)}"
+        fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
         try:
-            fallback.mkdir(parents=True, exist_ok=True, mode=0o700)
-            dir_path = fallback
-        except OSError:
-            import tempfile
-
-            dir_path = Path(tempfile.gettempdir()) / "rain_keys"
-            dir_path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    key_path = dir_path / f"{name}.pub"
-    key_path.write_text(key_line.strip() + "\n", encoding="utf-8")
-    try:
-        key_path.chmod(0o644)
-    except OSError:
-        pass
-    return key_path
-
-
-def install_authorized_key(
-    name: str, key_line: str, home_dir: Optional[str] = None
-) -> bool:
-    """Install public key into user's ~/.ssh/authorized_keys."""
-    if not LABEL.fullmatch(name):
-        raise SyncError(f"invalid username for authorized_keys: {name}")
-    home = Path(home_dir) if home_dir else Path(f"/home/{name}")
-    if not home.is_dir():
-        try:
-            home.mkdir(parents=True, exist_ok=True, mode=0o750)
-        except OSError:
-            return False
-    ssh_dir = home / ".ssh"
-    try:
-        ssh_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    except OSError:
-        return False
-    auth_file = ssh_dir / "authorized_keys"
-    sanitized = key_line.strip()
-    try:
-        existing = ""
-        if auth_file.exists():
-            existing = auth_file.read_text(encoding="utf-8", errors="replace")
-        lines = [line.strip() for line in existing.splitlines() if line.strip()]
-        if sanitized not in lines:
-            lines.append(sanitized)
-            auth_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        try:
-            auth_file.chmod(0o600)
-            ssh_dir.chmod(0o700)
-        except OSError:
-            pass
-
-        try:
-            entry = pwd.getpwnam(name)
-            if os.geteuid() == 0:
-                os.chown(ssh_dir, entry.pw_uid, entry.pw_gid)
-                os.chown(auth_file, entry.pw_uid, entry.pw_gid)
-        except (KeyError, OSError, PermissionError):
-            pass
-        return True
-    except OSError:
-        return False
-
-
-def get_ssh_key_info(
-    name: str, keys_dir: str = DEFAULT_KEYS_DIR
-) -> Optional[Dict[str, str]]:
-    """Return key and fingerprint for a user if registered."""
-    candidates = [
-        Path(keys_dir) / f"{name}.pub",
-        Path.home() / ".rain" / "keys" / f"{name}.pub",
-        Path(f"/home/{name}/.ssh/authorized_keys"),
-    ]
-    for cand in candidates:
-        if cand.is_file():
+            with os.fdopen(fd, "w", encoding="utf-8") as target:
+                target.write("\n".join(keys) + "\n")
+                target.flush()
+                os.fchmod(target.fileno(), 0o644)
+                os.fsync(target.fileno())
+            os.replace(temporary, filename, src_dir_fd=directory, dst_dir_fd=directory)
+            os.fsync(directory)
+        finally:
             try:
-                content = cand.read_text(encoding="utf-8", errors="replace")
-                for line in content.splitlines():
-                    valid, _, san, fp = validate_ssh_public_key(line)
-                    if valid:
-                        return {"key": san, "fingerprint": fp}
-            except OSError:
+                os.unlink(temporary, dir_fd=directory)
+            except FileNotFoundError:
                 pass
+    return Path(keys_dir) / filename
+
+
+def get_ssh_key_info(name: str, keys_dir: str = DEFAULT_KEYS_DIR) -> Optional[Dict[str, str]]:
+    if not LABEL.fullmatch(name):
+        raise SyncError("invalid SSH username")
+    try:
+        with key_directory(keys_dir) as directory:
+            lines = read_keys(directory, f"{name}.pub")
+    except FileNotFoundError:
+        return None
+    for line in lines:
+        valid, _, key, fingerprint = validate_ssh_public_key(line)
+        if valid:
+            return {"key": key, "fingerprint": fingerprint}
     return None
 
 
@@ -519,7 +499,7 @@ def provision_login(person, name, cluster, account):
         return login
 
 
-def reconcile(people, cluster, account, dry_run=False, keys_dir=DEFAULT_KEYS_DIR):
+def reconcile(people, cluster, account, dry_run=False):
     ok = True
     changes = 0
     with nullcontext() if dry_run else provisioning_lock():
@@ -530,10 +510,6 @@ def reconcile(people, cluster, account, dry_run=False, keys_dir=DEFAULT_KEYS_DIR
                 if changed:
                     changes += 1
                     LOG.info("%s %s", "would provision" if dry_run else "provisioned", name)
-                if not dry_run:
-                    key_info = get_ssh_key_info(name, keys_dir=keys_dir)
-                    if key_info:
-                        install_authorized_key(name, key_info["key"])
             except SyncError as exc:
                 LOG.error("%s: %s", person, exc)
                 ok = False

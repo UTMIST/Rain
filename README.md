@@ -22,6 +22,8 @@ uv build
 
 ## Deploy on Slurm 
 
+Configure [managed OpenSSH keys](deploy/ssh/README.md) during the first deployment or migration.
+
 Use the automated deploy script [`deploy/deploy.sh`](deploy/deploy.sh):
 
 ```sh

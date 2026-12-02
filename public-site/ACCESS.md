@@ -63,14 +63,14 @@ On Windows, run `notepad "$HOME\.ssh\config"` in PowerShell. If creating the fil
 Add this entry. Replace `YOUR_LOGIN` and adjust the key path if needed.
 
 ```sshconfig
-Host utmist-compute
+Host utmist
     HostName compute.utmist.ca
     User YOUR_LOGIN
     IdentityFile ~/.ssh/id_ed25519
     IdentitiesOnly yes
 ```
 
-Now run `ssh utmist-compute`.
+Now run `ssh utmist`.
 
 ### I still see this guide instead of registration
 

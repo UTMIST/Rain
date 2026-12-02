@@ -26,5 +26,11 @@ uv run --locked rain web --fake # for testing webui
 
 ## Deploy
 
+```
+./deploy/deploy.sh <user@slurmserverurl>
+```
+
+And then enter the admin password a bunch of times.
+
 - [Compute host and Tailscale DNS](deploy/edge/README.md)
 - [Public guide on Vercel](public-site/README.md)

@@ -152,8 +152,6 @@ def configure_access(person_id, name, key, *, cluster, account, keys_dir, provis
 
     try:
         backend.save_ssh_key(username, key, keys_dir=keys_dir)
-        if not backend.install_authorized_key(username, key):
-            raise HTTPException(503, "Could not install the SSH public key.")
     except (OSError, rain.SyncError) as exc:
         raise HTTPException(503, "Could not save the SSH public key.") from exc
     return username
@@ -229,7 +227,10 @@ def create_app(
     def check_permissions(data: PersonRequest) -> Permissions:
         person = eligibility(data.person_id)
         username = backend.username(data.person_id, name=data.name) if person.active else None
-        key = backend.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
+        try:
+            key = backend.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
+        except (OSError, rain.SyncError) as exc:
+            raise HTTPException(503, "Could not read the managed SSH key store.") from exc
         return Permissions(
             **person.model_dump(), **target, person_id=data.person_id, slurm_username=username,
             ssh_key_configured=key is not None, ssh_key_fingerprint=key["fingerprint"] if key else None,
@@ -338,6 +339,7 @@ def main(args=None):
     load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default=None)
+    parser.add_argument("--uds", help="Serve on a Unix socket in a proxy-only directory")
     parser.add_argument("--port", type=int, default=int(os.getenv("RAIN_WEB_PORT", os.getenv("PORT", "8080"))))
     parser.add_argument("--gateway-url", default=os.getenv("MISTY_GATEWAY_URL", DEFAULT_GATEWAY_URL))
     parser.add_argument("--api-key", default=os.getenv("MISTY_GATEWAY_API_KEY", ""))
@@ -377,7 +379,7 @@ def main(args=None):
             flush=True,
         )
     else:
-        host = options.host or os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "0.0.0.0"))
+        host = options.host or os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "127.0.0.1"))
         keys_dir = options.keys_dir or os.getenv("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR)
         misty = MistyClient(options.gateway_url, options.api_key, options.environment)
         provisioner = None
@@ -390,7 +392,11 @@ def main(args=None):
         ssh_host=options.ssh_host,
         provisioner=provisioner,
     )
-    uvicorn.run(app, host=host, port=options.port)
+    if options.uds:
+        # Only the reverse proxy can traverse the socket's runtime directory.
+        uvicorn.run(app, uds=options.uds, forwarded_allow_ips="*")
+    else:
+        uvicorn.run(app, host=host, port=options.port)
 
 
 if __name__ == "__main__":

@@ -61,11 +61,11 @@ def app(gateway, slurm_commands, tmp_path):
     with (
         patch("rain.local_user_exists", return_value=True),
         patch("rain.add_local_user", side_effect=AssertionError("unexpected useradd")),
-        patch("rain.install_authorized_key", return_value=True),
         patch("rain.get_ssh_key_info", return_value=None),
         patch("rain.pwd.getpwall", return_value=[]),
         patch("rain.PROVISION_LOCK", tmp_path / "provision.lock"),
     ):
+        (tmp_path / "keys").mkdir(mode=0o700)
         yield create_app(gateway, keys_dir=tmp_path / "keys")
 
 

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Join the UTMIST network and sign in to the compute cluster.">
+  <title>Compute access · UTMIST</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="home-dark">
+    <nav class="container navigation" aria-label="Main navigation">
+      <a class="wordmark" href="https://utmist.ca/" aria-label="UTMIST home">
+        <img src="/brand/utmist-wordmark.png" alt="UTMIST" width="413" height="126">
+      </a>
+      <div class="nav-links"><a href="#setup">Setup</a><a href="#help">Access help</a></div>
+      <a class="nav-discord" href="https://discord.com/invite/88mSPw8">UTMIST Discord</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="home-dark" aria-labelledby="title">
+      <div class="container hero">
+        <h1 id="title">{{title}}</h1>
+        <div class="intro">{{intro}}</div>
+        <div class="actions">
+          <a class="pill-link" href="#setup">Set up access<span class="arrow"><img src="/brand/cta-arrow.svg" alt="" width="20" height="20"></span></a>
+          <a class="shortcut" href="https://compute.utmist.ca/">Open registration portal</a>
+        </div>
+        <img class="mascot" src="/brand/misty-logo.png" alt="Misty alongside the UTMIST network emblem" width="707" height="1000">
+      </div>
+    </section>
+    <section class="setup" id="setup" aria-labelledby="setup-title">
+      <div class="container guide">
+        <h2 id="setup-title" class="ui-section-heading">{{setupTitle}}</h2>
+        <div class="ui-section-copy">{{setupIntro}}</div>
+        <ol class="steps" role="list">{{steps}}</ol>
+      </div>
+    </section>
+    <section class="faq" id="help" aria-labelledby="help-title">
+      <div class="container faq-inner">
+        <h2 id="help-title" class="ui-section-heading">{{helpTitle}}</h2>
+        <div class="faq-items">{{helpIntro}}{{questions}}</div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

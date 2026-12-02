@@ -13,7 +13,8 @@ set -euo pipefail
 #   INSTALL_DIR      Target directory (default: /usr/local/lib/misty-slurm-sync)
 #   CONFIG_DIR       Config directory (default: /etc/misty-slurm-sync)
 #   KEYS_DIR         SSH keys directory (default: /var/lib/rain/keys)
-#   NO_RESTART       If set to 1, skip restarting systemd services
+#   NO_RESTART       If set to 1, skip Rain service restarts
+#   NO_SSHD_RELOAD   If set to 1, defer the SSH reload for administrator checks
 # ==============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,7 +22,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/lib/misty-slurm-sync}"
 CONFIG_DIR="${CONFIG_DIR:-/etc/misty-slurm-sync}"
-KEYS_DIR="${KEYS_DIR:-/var/lib/rain/keys}"
+KEYS_DIR="${KEYS_DIR:-}"
 PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3}"
 NO_RESTART="${NO_RESTART:-0}"
 
@@ -31,28 +32,34 @@ NO_RESTART="${NO_RESTART:-0}"
 if [[ $# -gt 0 && "$1" != "--"* ]]; then
   REMOTE_TARGET="$1"
   shift
-
-  echo "==> Deploying Rain to remote host: ${REMOTE_TARGET}"
-  echo "--> Ensuring package is built..."
-  (cd "${REPO_ROOT}" && uv build)
-
-  WHEEL_FILE="$(find "${REPO_ROOT}/dist" -name "rain-*.whl" | sort -V | tail -n 1)"
-  if [[ -z "${WHEEL_FILE}" || ! -f "${WHEEL_FILE}" ]]; then
-    echo "ERROR: Could not locate built wheel in ${REPO_ROOT}/dist" >&2
-    exit 1
+  if (( $# )); then
+    echo "Expected a single remote target" >&2
+    exit 2
   fi
 
-  echo "--> Uploading release files to ${REMOTE_TARGET}:/tmp/rain-deploy..."
-  ssh "${REMOTE_TARGET}" "mkdir -p /tmp/rain-deploy"
-  scp "${WHEEL_FILE}" \
+  echo "==> Deploying Rain to remote host: ${REMOTE_TARGET}"
+  BUILD_DIR="$(mktemp -d)"
+  trap 'rm -rf -- "${BUILD_DIR}"' EXIT
+  (cd "${REPO_ROOT}" && uv build --wheel --out-dir "${BUILD_DIR}")
+  wheels=("${BUILD_DIR}"/rain-*.whl)
+
+  REMOTE_DIR="$(ssh "${REMOTE_TARGET}" 'mktemp -d /tmp/rain-deploy.XXXXXXXXXX')"
+  if [[ ! "${REMOTE_DIR}" =~ ^/tmp/rain-deploy\.[[:alnum:]]{10}$ ]]; then
+    echo "Unexpected remote staging directory" >&2
+    exit 1
+  fi
+  trap 'rm -rf -- "${BUILD_DIR}"; ssh "${REMOTE_TARGET}" "rm -rf -- ${REMOTE_DIR}"' EXIT
+  echo "--> Uploading release files..."
+  scp "${wheels[0]}" \
       "${SCRIPT_DIR}/rain.service" \
       "${SCRIPT_DIR}/rain-web.service" \
       "${SCRIPT_DIR}/sync.env.example" \
+      "${SCRIPT_DIR}/migrate-managed-ssh-keys.sh" \
+      "${SCRIPT_DIR}/prepare-key-store.py" \
       "${SCRIPT_DIR}/deploy.sh" \
-      "${REMOTE_TARGET}:/tmp/rain-deploy/"
+      "${REMOTE_TARGET}:${REMOTE_DIR}/"
 
-  echo "--> Executing remote installer with sudo..."
-  ssh -t "${REMOTE_TARGET}" "cd /tmp/rain-deploy && sudo ./deploy.sh $* && rm -rf /tmp/rain-deploy"
+  ssh -t "${REMOTE_TARGET}" "cd ${REMOTE_DIR} && sudo bash ./deploy.sh"
   echo "==> Remote deployment to ${REMOTE_TARGET} finished successfully!"
   exit 0
 fi
@@ -69,9 +76,46 @@ echo "======================================================================"
 echo " Starting Rain Deployment on $(hostname)"
 echo "======================================================================"
 
+if [[ -z "${KEYS_DIR}" && -r "${CONFIG_DIR}/sync.env" ]]; then
+  env_keys_dir="$(
+    awk -F= '/^[[:space:]]*RAIN_KEYS_DIR[[:space:]]*=/{
+      val=$2
+      sub(/[[:space:]]*#.*/, "", val)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+      gsub(/^["'\'']|["'\'']$/, "", val)
+      print val
+    }' "${CONFIG_DIR}/sync.env" | tail -n 1
+  )"
+  if [[ -n "${env_keys_dir}" ]]; then
+    KEYS_DIR="${env_keys_dir}"
+  fi
+fi
+KEYS_DIR="${KEYS_DIR:-/var/lib/rain/keys}"
+
+MIGRATION_SCRIPT="${SCRIPT_DIR}/migrate-managed-ssh-keys.sh"
+MIGRATION_NEEDED=0
+if [[ ! -f "${MIGRATION_SCRIPT}" ]]; then
+  echo "ERROR: Missing migration script: ${MIGRATION_SCRIPT}" >&2
+  exit 1
+fi
+set +e
+KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
+  bash "${MIGRATION_SCRIPT}" --check
+check_rc=$?
+set -e
+if [[ "${check_rc}" -eq 10 ]]; then
+  MIGRATION_NEEDED=1
+elif [[ "${check_rc}" -ne 0 ]]; then
+  echo "ERROR: Managed SSH keys migration check failed (exit ${check_rc})." >&2
+  exit "${check_rc}"
+fi
+
 # 1. Locate wheel
 WHEEL_PATH=""
-SEARCH_DIRS=("${REPO_ROOT}/dist" "${SCRIPT_DIR}" "${PWD}" "/tmp/rain-deploy")
+SEARCH_DIRS=("${SCRIPT_DIR}")
+if [[ "${SCRIPT_DIR##*/}" == deploy && -f "${REPO_ROOT}/pyproject.toml" ]]; then
+  SEARCH_DIRS=("${REPO_ROOT}/dist")
+fi
 for dir in "${SEARCH_DIRS[@]}"; do
   if [[ -d "$dir" ]]; then
     CANDIDATE="$(find "$dir" -maxdepth 1 -name "rain-*.whl" 2>/dev/null | sort -V | tail -n 1 || true)"
@@ -83,7 +127,7 @@ for dir in "${SEARCH_DIRS[@]}"; do
 done
 
 if [[ -z "${WHEEL_PATH}" ]]; then
-  if command -v uv >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/pyproject.toml" ]]; then
+  if command -v uv >/dev/null 2>&1 && [[ "${SCRIPT_DIR##*/}" == deploy && -f "${REPO_ROOT}/pyproject.toml" ]]; then
     echo "--> Building fresh wheel with uv..."
     (cd "${REPO_ROOT}" && uv build)
     WHEEL_PATH="$(find "${REPO_ROOT}/dist" -name "rain-*.whl" | sort -V | tail -n 1)"
@@ -96,6 +140,15 @@ if [[ -z "${WHEEL_PATH}" || ! -f "${WHEEL_PATH}" ]]; then
 fi
 
 echo "--> Using package: ${WHEEL_PATH}"
+
+if [[ "${MIGRATION_NEEDED}" -eq 1 && "$NO_RESTART" -ne 1 ]] && command -v systemctl >/dev/null 2>&1; then
+  echo "--> Outdated key layout detected; stopping Rain services during migration..."
+  for service in rain-web.service rain.service; do
+    if systemctl is-active --quiet "${service}" 2>/dev/null; then
+      systemctl stop "${service}"
+    fi
+  done
+fi
 
 # 2. Setup install directory and virtual environment
 echo "--> Setting up virtualenv in ${INSTALL_DIR}..."
@@ -131,49 +184,19 @@ fi
 # 4. Setup directories
 echo "--> Ensuring directories exist..."
 install -d -m 0700 "${CONFIG_DIR}"
-install -d -m 0755 "${KEYS_DIR}"
 
 # 5. Seed sync.env if absent
 if [[ ! -f "${CONFIG_DIR}/sync.env" ]]; then
-  ENV_SOURCE=""
-  for candidate in "${SCRIPT_DIR}/sync.env.example" "${REPO_ROOT}/deploy/sync.env.example" "/tmp/rain-deploy/sync.env.example"; do
-    if [[ -f "$candidate" ]]; then
-      ENV_SOURCE="$candidate"
-      break
-    fi
-  done
-  if [[ -n "$ENV_SOURCE" ]]; then
-    echo "--> Seeding default ${CONFIG_DIR}/sync.env (mode 0600)..."
-    install -m 0600 "$ENV_SOURCE" "${CONFIG_DIR}/sync.env"
-  fi
+  install -m 0600 "${SCRIPT_DIR}/sync.env.example" "${CONFIG_DIR}/sync.env"
 fi
 
 # 6. Install systemd services
-echo "--> Installing systemd services..."
-RAIN_SERVICE_SRC=""
-WEB_SERVICE_SRC=""
+install -m 0644 "${SCRIPT_DIR}/rain.service" /etc/systemd/system/rain.service
+install -m 0644 "${SCRIPT_DIR}/rain-web.service" /etc/systemd/system/rain-web.service
 
-for candidate in "${SCRIPT_DIR}/rain.service" "${REPO_ROOT}/deploy/rain.service" "/tmp/rain-deploy/rain.service"; do
-  if [[ -f "$candidate" ]]; then
-    RAIN_SERVICE_SRC="$candidate"
-    break
-  fi
-done
-
-for candidate in "${SCRIPT_DIR}/rain-web.service" "${REPO_ROOT}/deploy/rain-web.service" "/tmp/rain-deploy/rain-web.service"; do
-  if [[ -f "$candidate" ]]; then
-    WEB_SERVICE_SRC="$candidate"
-    break
-  fi
-done
-
-if [[ -n "$RAIN_SERVICE_SRC" && -f "$RAIN_SERVICE_SRC" ]]; then
-  install -m 0644 "$RAIN_SERVICE_SRC" /etc/systemd/system/rain.service
-fi
-
-if [[ -n "$WEB_SERVICE_SRC" && -f "$WEB_SERVICE_SRC" ]]; then
-  install -m 0644 "$WEB_SERVICE_SRC" /etc/systemd/system/rain-web.service
-fi
+# 6b. Run one-time managed SSH keys migration (idempotent)
+KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
+  bash "${MIGRATION_SCRIPT}" --apply
 
 # 7. Reload and restart systemd
 if [[ "$NO_RESTART" -ne 1 ]] && command -v systemctl >/dev/null 2>&1; then

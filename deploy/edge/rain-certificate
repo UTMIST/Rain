@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+umask 077
+: "${ACME_EMAIL:?Set ACME_EMAIL in /etc/rain-edge/acme.env}"
+: "${VERCEL_TEAM_ID:?Set VERCEL_TEAM_ID in /etc/rain-edge/acme.env}"
+set -- --path /var/lib/rain-acme --accept-tos --email "$ACME_EMAIL" \
+    --dns vercel --dns.resolvers 1.1.1.1:53 --domains compute.utmist.ca
+if [ -s /var/lib/rain-acme/certificates/compute.utmist.ca.crt ]; then
+    /usr/bin/lego "$@" renew --days 30
+else
+    /usr/bin/lego "$@" run
+fi
+if systemctl is-active --quiet nginx; then
+    /usr/sbin/nginx -t
+    systemctl reload nginx
+fi

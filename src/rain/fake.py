@@ -134,13 +134,12 @@ class FakeMistyClient:
 
 @dataclass
 class FakeCluster:
-    """In-memory stand-in for Linux useradd, sacctmgr, and ~/.ssh/authorized_keys."""
+    """In-memory stand-in for Linux useradd, sacctmgr, and managed key storage."""
 
     keys_dir: Path = field(default_factory=lambda: Path(tempfile.mkdtemp(prefix="rain-fake-keys-")))
     out: TextIO = field(default_factory=lambda: sys.stderr)
     person_logins: dict[UUID, str] = field(default_factory=dict)
     associations: set[tuple[str, str, str]] = field(default_factory=set)
-    authorized_keys: dict[str, list[str]] = field(default_factory=dict)
 
     def _emit(self, text: str) -> None:
         print(text, file=self.out, flush=True)
@@ -172,27 +171,14 @@ class FakeCluster:
 
     def save_ssh_key(self, username: str, key_line: str, keys_dir: str | Path | None = None) -> Path:
         target_dir = Path(keys_dir) if keys_dir is not None else self.keys_dir
+        target_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
         path = rain.save_ssh_key(username, key_line, keys_dir=str(target_dir))
         self._emit(f"[FAKE KEYS]   Saved {path}")
         return path
 
-    def install_authorized_key(self, username: str, key_line: str) -> bool:
-        sanitized = key_line.strip()
-        keys = self.authorized_keys.setdefault(username, [])
-        if sanitized not in keys:
-            keys.append(sanitized)
-        self._emit(f"[FAKE SSH]    Installed authorized_keys entry for /home/{username}/.ssh/authorized_keys")
-        return True
-
     def get_ssh_key_info(self, username: str, keys_dir: str | Path | None = None) -> dict[str, str] | None:
         target_dir = Path(keys_dir) if keys_dir is not None else self.keys_dir
-        key_path = target_dir / f"{username}.pub"
-        if key_path.is_file():
-            valid, _, sanitized, fp = rain.validate_ssh_public_key(key_path.read_text(encoding="utf-8"))
-            if valid:
-                return {"key": sanitized, "fingerprint": fp}
-        for line in self.authorized_keys.get(username, []):
-            valid, _, sanitized, fp = rain.validate_ssh_public_key(line)
-            if valid:
-                return {"key": sanitized, "fingerprint": fp}
-        return None
+        try:
+            return rain.get_ssh_key_info(username, keys_dir=str(target_dir))
+        except FileNotFoundError:
+            return None

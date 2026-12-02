@@ -1,0 +1,16 @@
+[Unit]
+Description=Issue or renew the private Rain HTTPS certificate using public DNS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+StateDirectory=rain-acme
+StateDirectoryMode=0700
+EnvironmentFile=/etc/rain-edge/acme.env
+LoadCredential=vercel-token:/etc/rain-edge/vercel-token
+Environment=VERCEL_API_TOKEN_FILE=%d/vercel-token
+ExecStart=/usr/local/libexec/rain-certificate
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes

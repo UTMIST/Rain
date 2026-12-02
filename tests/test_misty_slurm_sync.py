@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+import base64
 import json
 from pathlib import Path
 import tempfile
@@ -174,28 +176,29 @@ class SshKeyTests(unittest.TestCase):
         self.assertFalse(valid)
         self.assertIn("Unsupported SSH key type", err)
 
-    def test_save_and_install_ssh_key(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            keys_dir = Path(tmpdir) / "keys"
-            home_dir = Path(tmpdir) / "home_msty"
+    def test_register_multiple_keys_concurrently(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = TEST_ED25519_KEY
+            blob = base64.b64decode(first.split()[1])
+            second = "ssh-ed25519 " + base64.b64encode(blob[:-32] + b"b" * 32).decode() + " second"
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                writes = [workers.submit(sync.save_ssh_key, NAME, key, directory) for key in (first, second)]
+                for write in writes:
+                    write.result()
+            saved = sync.save_ssh_key(NAME, first, directory)
+            self.assertEqual(saved.read_text().splitlines(), [first, second])
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(sync.get_ssh_key_info(NAME, directory)["key"], first)
 
-            # Save key
-            saved_path = sync.save_ssh_key(NAME, TEST_ED25519_KEY, keys_dir=str(keys_dir))
-            self.assertTrue(saved_path.is_file())
-            self.assertIn("ssh-ed25519", saved_path.read_text())
-
-            # Install key
-            home_dir.mkdir(parents=True, exist_ok=True)
-            installed = sync.install_authorized_key(NAME, TEST_ED25519_KEY, home_dir=str(home_dir))
-            self.assertTrue(installed)
-            auth_file = home_dir / ".ssh" / "authorized_keys"
-            self.assertTrue(auth_file.is_file())
-            self.assertIn("ssh-ed25519", auth_file.read_text())
-
-            # Check get_ssh_key_info
-            info = sync.get_ssh_key_info(NAME, keys_dir=str(keys_dir))
-            self.assertIsNotNone(info)
-            self.assertTrue(info["fingerprint"].startswith("SHA256:"))
+    def test_missing_or_writable_store_fails_closed(self):
+        with tempfile.TemporaryDirectory() as parent:
+            directory = Path(parent) / "keys"
+            with self.assertRaises(FileNotFoundError):
+                sync.save_ssh_key(NAME, TEST_ED25519_KEY, directory)
+            directory.mkdir()
+            directory.chmod(0o777)
+            with self.assertRaises(sync.SyncError):
+                sync.save_ssh_key(NAME, TEST_ED25519_KEY, directory)
 
 
 class ReconciliationTests(unittest.TestCase):

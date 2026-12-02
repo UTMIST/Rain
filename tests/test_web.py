@@ -52,8 +52,13 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert done.status_code == 200
     assert "SSH key registered" in done.text
     username = rain.username(PERSON_ID)
-    assert f"ssh {username}@testserver" in done.text
-    assert "sbatch --account=misty-staging job.sh" in done.text
+    assert f"ssh -i ~/.ssh/id_ed25519 {username}@utmist.tail459b5e.ts.net" in done.text
+    assert "Host utmist" in done.text
+    assert "HostName utmist.tail459b5e.ts.net" in done.text
+    assert f"User {username}" in done.text
+    assert "IdentityFile ~/.ssh/id_ed25519" in done.text
+    assert "IdentitiesOnly yes" in done.text
+    assert "sbatch" not in done.text
     slurm_commands.assert_called_with(
         rain.SACCTMGR, "-i", "add", "user", username, "Cluster=rain", "Account=misty-staging",
     )
@@ -64,12 +69,25 @@ def test_browser_flow_with_uploaded_pub_file(client, tmp_path):
     done = client.post(
         "/verify-code",
         data={**VERIFY, "ssh_public_key": ""},
-        files={"ssh_public_key_file": ("id_ed25519.pub", (PUBLIC_KEY + "\n").encode(), "text/plain")},
+        files={"ssh_public_key_file": ("utmist_key.pub", (PUBLIC_KEY + "\n").encode(), "text/plain")},
     )
     assert done.status_code == 200
     assert "SSH key registered" in done.text
     username = rain.username(PERSON_ID)
+    assert f"ssh -i ~/.ssh/utmist_key {username}@utmist.tail459b5e.ts.net" in done.text
+    assert "IdentityFile ~/.ssh/utmist_key" in done.text
     assert (tmp_path / "keys" / f"{username}.pub").read_text() == PUBLIC_KEY + "\n"
+
+
+def test_dropped_key_filename_generates_custom_identity_path(client):
+    done = client.post(
+        "/verify-code",
+        data={**VERIFY, "ssh_public_key": PUBLIC_KEY, "ssh_key_name": "../keys/custom_rain.pub"},
+    )
+    assert done.status_code == 200
+    username = rain.username(PERSON_ID)
+    assert f"ssh -i ~/.ssh/custom_rain {username}@utmist.tail459b5e.ts.net" in done.text
+    assert "IdentityFile ~/.ssh/custom_rain" in done.text
 
 
 def test_uploaded_invalid_or_private_key_files(client, gateway):

@@ -23,6 +23,7 @@ DEFAULT_GATEWAY_URL = "https://gateway-staging-dac4.up.railway.app"
 DEFAULT_ENVIRONMENT = "staging"
 DEFAULT_CLUSTER = "rain"
 DEFAULT_ACCOUNT = "misty-staging"
+DEFAULT_SSH_HOST = "utmist.tail459b5e.ts.net"
 
 
 class MistyClient:
@@ -164,6 +165,7 @@ def create_app(
     cluster=DEFAULT_CLUSTER,
     account=DEFAULT_ACCOUNT,
     keys_dir=rain.DEFAULT_KEYS_DIR,
+    ssh_host=DEFAULT_SSH_HOST,
     provisioner=None,
 ):
     app = FastAPI(title="Rain access portal", docs_url=None, redoc_url=None)
@@ -262,6 +264,7 @@ def create_app(
         code: Annotated[str, Form()] = "",
         name: Annotated[str, Form()] = "",
         ssh_public_key: Annotated[str, Form()] = "",
+        ssh_key_name: Annotated[str, Form()] = "",
         ssh_public_key_file: Annotated[UploadFile | None, File()] = None,
     ):
         try:
@@ -270,7 +273,10 @@ def create_app(
             return portal.email_form(request, "Request a new verification code.", 422)
 
         key_text = ssh_public_key
+        key_filename = ssh_key_name
         if not key_text.strip() and ssh_public_key_file is not None and ssh_public_key_file.filename:
+            if not key_filename:
+                key_filename = ssh_public_key_file.filename
             raw_bytes = await ssh_public_key_file.read(16385)
             if len(raw_bytes) > 16384:
                 return portal.code_form(
@@ -296,6 +302,7 @@ def create_app(
                 422,
                 name=name,
                 ssh_public_key=key_text,
+                ssh_key_name=key_filename,
             )
         except HTTPException as exc:
             return portal.code_form(
@@ -305,8 +312,10 @@ def create_app(
                 exc.status_code,
                 name=name,
                 ssh_public_key=key_text,
+                ssh_key_name=key_filename,
             )
-        return portal.approved(request, result, request.url.hostname or "rain.local")
+        identity_file = portal.ssh_identity_path(key_text, key_filename)
+        return portal.approved(request, result, ssh_host, identity_file=identity_file)
 
     return app
 
@@ -335,6 +344,7 @@ def main(args=None):
     parser.add_argument("--environment", default=os.getenv("MISTY_ENVIRONMENT", DEFAULT_ENVIRONMENT))
     parser.add_argument("--cluster", default=os.getenv("SLURM_CLUSTER", DEFAULT_CLUSTER))
     parser.add_argument("--account", default=os.getenv("SLURM_ACCOUNT", DEFAULT_ACCOUNT))
+    parser.add_argument("--ssh-host", default=os.getenv("RAIN_SSH_HOST", DEFAULT_SSH_HOST))
     parser.add_argument("--keys-dir", default=None)
     parser.add_argument(
         "--fake",
@@ -377,6 +387,7 @@ def main(args=None):
         cluster=options.cluster,
         account=options.account,
         keys_dir=keys_dir,
+        ssh_host=options.ssh_host,
         provisioner=provisioner,
     )
     uvicorn.run(app, host=host, port=options.port)

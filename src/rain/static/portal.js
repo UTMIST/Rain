@@ -7,6 +7,7 @@
     var dropzone = document.getElementById("ssh-key-dropzone");
     var fileInput = document.getElementById("ssh-key-file");
     var textarea = document.getElementById("ssh-public-key");
+    var keyNameInput = document.getElementById("ssh-key-name");
     var statusBox = document.getElementById("ssh-key-file-status");
     var statusSummary = document.getElementById("ssh-key-file-summary");
     var clearBtn = document.getElementById("ssh-key-clear");
@@ -80,6 +81,9 @@
 
         textarea.value = trimmed;
         textarea.setCustomValidity("");
+        if (keyNameInput) {
+          keyNameInput.value = file.name;
+        }
         setFileStatus(file.name, trimmed);
         fileInput.value = "";
       };
@@ -139,6 +143,9 @@
       clearBtn.addEventListener("click", function () {
         textarea.value = "";
         fileInput.value = "";
+        if (keyNameInput) {
+          keyNameInput.value = "";
+        }
         clearFileStatus();
         clearError();
         textarea.focus();
@@ -149,6 +156,9 @@
       clearError();
       textarea.setCustomValidity("");
       if (!textarea.value.trim()) {
+        if (keyNameInput) {
+          keyNameInput.value = "";
+        }
         clearFileStatus();
       }
     });

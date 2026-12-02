@@ -13,6 +13,7 @@
 {% block content %}
 <form method="post" action="/verify-code" enctype="multipart/form-data" class="stack-form" id="verify-form">
   <input type="hidden" name="challenge_id" value="{{ challenge_id }}">
+  <input type="hidden" name="ssh_key_name" id="ssh-key-name" value="{{ ssh_key_name }}">
 
   <div class="field-row">
     <div class="field">

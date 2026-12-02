@@ -22,6 +22,12 @@ uv run --locked rain web --help
 uv build
 ```
 
+### Development
+
+```sh
+uv run --locked rain web --fake # for testing webui
+```
+
 ## Deploy on Slurm 
 
 Use the automated deploy script [`deploy/deploy.sh`](deploy/deploy.sh):

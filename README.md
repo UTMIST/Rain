@@ -1,5 +1,7 @@
 # UTMIST Compute Platform Slurm Setup
 
+[(this) Github repo](https://github.com/UTMIST/rain)
+
 ## Obtaining Access
 
 current compute platform access instructions:

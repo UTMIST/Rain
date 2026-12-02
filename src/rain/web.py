@@ -139,9 +139,10 @@ class Error(BaseModel):
     detail: str
 
 
-def configure_access(person_id, name, key, *, cluster, account, keys_dir):
+def configure_access(person_id, name, key, *, cluster, account, keys_dir, provisioner=None):
+    backend = provisioner or rain
     try:
-        username = rain.provision_login(person_id, name, cluster, account)
+        username = backend.provision_login(person_id, name, cluster, account)
     except rain.UserConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except rain.SyncError as exc:
@@ -149,18 +150,26 @@ def configure_access(person_id, name, key, *, cluster, account, keys_dir):
         raise HTTPException(503, "Could not provision Slurm access. Request a new code to retry.") from exc
 
     try:
-        rain.save_ssh_key(username, key, keys_dir=keys_dir)
-        if not rain.install_authorized_key(username, key):
+        backend.save_ssh_key(username, key, keys_dir=keys_dir)
+        if not backend.install_authorized_key(username, key):
             raise HTTPException(503, "Could not install the SSH public key.")
     except (OSError, rain.SyncError) as exc:
         raise HTTPException(503, "Could not save the SSH public key.") from exc
     return username
 
 
-def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_ACCOUNT, keys_dir=rain.DEFAULT_KEYS_DIR):
+def create_app(
+    misty: MistyClient,
+    *,
+    cluster=DEFAULT_CLUSTER,
+    account=DEFAULT_ACCOUNT,
+    keys_dir=rain.DEFAULT_KEYS_DIR,
+    provisioner=None,
+):
     app = FastAPI(title="Rain access portal", docs_url=None, redoc_url=None)
     api = APIRouter(responses={code: {"model": Error} for code in (400, 403, 404, 409, 429, 502, 503)})
     target = {"cluster": cluster, "account": account}
+    backend = provisioner or rain
 
     @app.middleware("http")
     async def no_cache(request, call_next):
@@ -204,9 +213,11 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
         if not eligibility(person.person_id).active:
             raise HTTPException(403, "Misty account is not currently active.")
         if key:
-            username = configure_access(person.person_id, data.name, key, keys_dir=keys_dir, **target)
+            username = configure_access(
+                person.person_id, data.name, key, keys_dir=keys_dir, provisioner=provisioner, **target
+            )
         else:
-            username = rain.username(person.person_id, name=data.name)
+            username = backend.username(person.person_id, name=data.name)
         return Approval(
             **person.model_dump(), **target, slurm_username=username,
             slurm_associated=bool(key), ssh_key_configured=bool(key), ssh_key_fingerprint=fingerprint,
@@ -215,8 +226,8 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
     @api.post("/api/check-permissions")
     def check_permissions(data: PersonRequest) -> Permissions:
         person = eligibility(data.person_id)
-        username = rain.username(data.person_id, name=data.name) if person.active else None
-        key = rain.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
+        username = backend.username(data.person_id, name=data.name) if person.active else None
+        key = backend.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
         return Permissions(
             **person.model_dump(), **target, person_id=data.person_id, slurm_username=username,
             ssh_key_configured=key is not None, ssh_key_fingerprint=key["fingerprint"] if key else None,
@@ -317,20 +328,58 @@ def load_env_file():
 def main(args=None):
     load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default=os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "0.0.0.0")))
-    parser.add_argument("--port", type=int, default=os.getenv("RAIN_WEB_PORT", os.getenv("PORT", "8080")))
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=int(os.getenv("RAIN_WEB_PORT", os.getenv("PORT", "8080"))))
     parser.add_argument("--gateway-url", default=os.getenv("MISTY_GATEWAY_URL", DEFAULT_GATEWAY_URL))
     parser.add_argument("--api-key", default=os.getenv("MISTY_GATEWAY_API_KEY", ""))
     parser.add_argument("--environment", default=os.getenv("MISTY_ENVIRONMENT", DEFAULT_ENVIRONMENT))
     parser.add_argument("--cluster", default=os.getenv("SLURM_CLUSTER", DEFAULT_CLUSTER))
     parser.add_argument("--account", default=os.getenv("SLURM_ACCOUNT", DEFAULT_ACCOUNT))
-    parser.add_argument("--keys-dir", default=os.getenv("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR))
-    options = parser.parse_args(args)
-    app = create_app(
-        MistyClient(options.gateway_url, options.api_key, options.environment),
-        cluster=options.cluster, account=options.account, keys_dir=options.keys_dir,
+    parser.add_argument("--keys-dir", default=None)
+    parser.add_argument(
+        "--fake",
+        "--dev",
+        action="store_true",
+        help="use in-memory fake Misty, Slurm, and SSH backends and print verification codes to the CLI",
     )
-    uvicorn.run(app, host=options.host, port=options.port)
+    options = parser.parse_args(args)
+
+    if options.fake:
+        from rain.fake import FakeCluster, FakeMistyClient
+
+        host = options.host or os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "127.0.0.1"))
+        explicit_keys_dir = options.keys_dir or os.getenv("RAIN_KEYS_DIR")
+        fake_cluster = FakeCluster(keys_dir=Path(explicit_keys_dir)) if explicit_keys_dir else FakeCluster()
+        misty = FakeMistyClient(environment=options.environment)
+        keys_dir = str(fake_cluster.keys_dir)
+        provisioner = fake_cluster
+        print(
+            "\n"
+            + "=" * 60
+            + "\n"
+            + "Rain local fake mode enabled (no real Misty, Slurm, or OS changes)\n"
+            + f"  Portal URL:  http://{host}:{options.port}/\n"
+            + f"  Keys dir:    {keys_dir}\n"
+            + "  Tips:        Verification codes print here when requested.\n"
+            + "               Use email 'inactive@example.org' to test inactive-account error.\n"
+            + "               Use full name 'conflict' to test user-conflict error.\n"
+            + "=" * 60,
+            flush=True,
+        )
+    else:
+        host = options.host or os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "0.0.0.0"))
+        keys_dir = options.keys_dir or os.getenv("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR)
+        misty = MistyClient(options.gateway_url, options.api_key, options.environment)
+        provisioner = None
+
+    app = create_app(
+        misty,
+        cluster=options.cluster,
+        account=options.account,
+        keys_dir=keys_dir,
+        provisioner=provisioner,
+    )
+    uvicorn.run(app, host=host, port=options.port)
 
 
 if __name__ == "__main__":

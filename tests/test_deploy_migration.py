@@ -189,6 +189,7 @@ def test_rollback_when_effective_sshd_check_fails(tmp_path):
 def test_legacy_installed_rain_triggers_check_exit_10(tmp_path):
     sshd = _write_fake_sshd(tmp_path)
     keys_dir = tmp_path / "keys"
+    keys_dir.mkdir(mode=0o755)
     sshd_config = tmp_path / "sshd_config"
     sshd_config.write_text("# BEGIN rain managed-ssh-keys\n", encoding="utf-8")
     marker_dir = tmp_path / "state" / "migrations"

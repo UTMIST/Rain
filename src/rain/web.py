@@ -10,8 +10,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request as GatewayRequest, build_opener
 from uuid import UUID
 
-from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool, StringConstraints, ValidationError
 import uvicorn
 
@@ -222,11 +223,12 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
         )
 
     app.include_router(api)
+    app.mount("/static", StaticFiles(directory=str(portal.STATIC_DIR)), name="static")
 
     @app.get("/", include_in_schema=False)
     @app.get("/index.html", include_in_schema=False)
-    def home():
-        return portal.email_form()
+    def home(request: Request):
+        return portal.email_form(request)
 
     @app.get("/ultrasonic-cleaner.png", include_in_schema=False)
     def home_image():
@@ -236,33 +238,64 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
     def request_form(request: Request, email: Annotated[str, Form()] = ""):
         try:
             challenge = request_code(EmailRequest(email=email), request)
-            return portal.code_form(challenge.challenge_id)
+            return portal.code_form(request, challenge.challenge_id)
         except ValidationError:
-            return portal.email_form("Enter a valid email address.", 422)
+            return portal.email_form(request, "Enter a valid email address.", 422, email=email)
         except HTTPException as exc:
-            return portal.email_form(exc.detail, exc.status_code)
+            return portal.email_form(request, exc.detail, exc.status_code, email=email)
 
     @app.post("/verify-code", include_in_schema=False)
-    def verify_form(
+    async def verify_form(
         request: Request,
         challenge_id: Annotated[str, Form()] = "",
         code: Annotated[str, Form()] = "",
         name: Annotated[str, Form()] = "",
         ssh_public_key: Annotated[str, Form()] = "",
+        ssh_public_key_file: Annotated[UploadFile | None, File()] = None,
     ):
         try:
             challenge = UUID(challenge_id)
         except ValueError:
-            return portal.email_form("Request a new verification code.", 422)
+            return portal.email_form(request, "Request a new verification code.", 422)
+
+        key_text = ssh_public_key
+        if not key_text.strip() and ssh_public_key_file is not None and ssh_public_key_file.filename:
+            raw_bytes = await ssh_public_key_file.read(16385)
+            if len(raw_bytes) > 16384:
+                return portal.code_form(
+                    request, challenge, "SSH public key file is too large (maximum 16 KB).", 400, name=name
+                )
+            try:
+                key_text = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                return portal.code_form(
+                    request, challenge, "SSH public key file must be UTF-8 text.", 400, name=name
+                )
+
         try:
-            result = verify_code(Verification(
-                challenge_id=challenge, code=code, name=name, ssh_public_key=ssh_public_key,
-            ), request)
+            result = verify_code(
+                Verification(challenge_id=challenge, code=code, name=name, ssh_public_key=key_text),
+                request,
+            )
         except ValidationError:
-            return portal.code_form(challenge, "Check the code, name, and public key lengths.", 422)
+            return portal.code_form(
+                request,
+                challenge,
+                "Check the code, name, and public key lengths.",
+                422,
+                name=name,
+                ssh_public_key=key_text,
+            )
         except HTTPException as exc:
-            return portal.code_form(challenge, exc.detail, exc.status_code)
-        return portal.approved(result, request.url.hostname or "rain.local")
+            return portal.code_form(
+                request,
+                challenge,
+                exc.detail,
+                exc.status_code,
+                name=name,
+                ssh_public_key=key_text,
+            )
+        return portal.approved(request, result, request.url.hostname or "rain.local")
 
     return app
 

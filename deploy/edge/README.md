@@ -22,6 +22,17 @@ dig +tcp @NODE_IP compute.utmist.ca A +short
 curl --fail --resolve compute.utmist.ca:443:NODE_IP https://compute.utmist.ca/health
 ```
 
+<details>
+<summary>Run the step 3 checks from Windows PowerShell</summary>
+
+```powershell
+Resolve-DnsName compute.utmist.ca -Type A -Server NODE_IP -DnsOnly
+Resolve-DnsName compute.utmist.ca -Type A -Server NODE_IP -DnsOnly -TcpOnly
+curl.exe --fail --resolve compute.utmist.ca:443:NODE_IP https://compute.utmist.ca/health
+```
+
+</details>
+
 ## Verify the switch
 
 - **On Tailscale:** Register a key at `https://compute.utmist.ca` and run `ssh YOUR_LOGIN@compute.utmist.ca`.

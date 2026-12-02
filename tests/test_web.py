@@ -25,32 +25,110 @@ def test_gateway_client():
 def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     page = client.get("/")
     assert page.status_code == 200
-    assert "missing.css@" in page.text
-    assert "<script" not in page.text and "<style" not in page.text
+    assert 'href="/static/styles.css"' in page.text
+    assert "<style" not in page.text
     assert page.headers["cache-control"] == "no-store"
+    assert client.get("/static/styles.css").status_code == 200
+    assert client.get("/static/portal.js").status_code == 200
 
     step = client.post("/request-code", data={"email": " User@Example.org "})
     assert step.status_code == 200
     assert f'value="{CHALLENGE_ID}"' in step.text
     assert 'name="ssh_public_key"' in step.text
+    assert 'name="ssh_public_key_file"' in step.text
+    assert "data-dropzone" in step.text
+    assert 'src="/static/portal.js"' in step.text
     gateway.request.assert_called_once_with("/v1/auth/email/start", {
         "email": "user@example.org", "client_ip": "127.0.0.1",
     })
 
-    retry = client.post("/verify-code", data={**VERIFY, "code": "bad", "ssh_public_key": PUBLIC_KEY})
+    retry = client.post("/verify-code", data={**VERIFY, "code": "bad", "name": "Ada", "ssh_public_key": PUBLIC_KEY})
     assert retry.status_code == 422
     assert f'value="{CHALLENGE_ID}"' in retry.text
+    assert 'value="Ada"' in retry.text
+    assert PUBLIC_KEY in retry.text
 
     done = client.post("/verify-code", data={**VERIFY, "ssh_public_key": PUBLIC_KEY})
     assert done.status_code == 200
     assert "SSH key registered" in done.text
     username = rain.username(PERSON_ID)
-    assert f"ssh {username}@testserver" in done.text
-    assert "sbatch --account=misty-staging job.sh" in done.text
+    assert f"ssh -i ~/.ssh/id_ed25519 {username}@utmist.tail459b5e.ts.net" in done.text
+    assert "Host utmist" in done.text
+    assert "HostName utmist.tail459b5e.ts.net" in done.text
+    assert f"User {username}" in done.text
+    assert "IdentityFile ~/.ssh/id_ed25519" in done.text
+    assert "IdentitiesOnly yes" in done.text
+    assert "sbatch" not in done.text
     slurm_commands.assert_called_with(
         rain.SACCTMGR, "-i", "add", "user", username, "Cluster=rain", "Account=misty-staging",
     )
     assert (tmp_path / "keys" / f"{username}.pub").read_text() == PUBLIC_KEY + "\n"
+
+
+def test_browser_flow_with_uploaded_pub_file(client, tmp_path):
+    done = client.post(
+        "/verify-code",
+        data={**VERIFY, "ssh_public_key": ""},
+        files={"ssh_public_key_file": ("utmist_key.pub", (PUBLIC_KEY + "\n").encode(), "text/plain")},
+    )
+    assert done.status_code == 200
+    assert "SSH key registered" in done.text
+    username = rain.username(PERSON_ID)
+    assert f"ssh -i ~/.ssh/utmist_key {username}@utmist.tail459b5e.ts.net" in done.text
+    assert "IdentityFile ~/.ssh/utmist_key" in done.text
+    assert (tmp_path / "keys" / f"{username}.pub").read_text() == PUBLIC_KEY + "\n"
+
+
+def test_dropped_key_filename_generates_custom_identity_path(client):
+    done = client.post(
+        "/verify-code",
+        data={**VERIFY, "ssh_public_key": PUBLIC_KEY, "ssh_key_name": "../keys/custom_rain.pub"},
+    )
+    assert done.status_code == 200
+    username = rain.username(PERSON_ID)
+    assert f"ssh -i ~/.ssh/custom_rain {username}@utmist.tail459b5e.ts.net" in done.text
+    assert "IdentityFile ~/.ssh/custom_rain" in done.text
+
+
+def test_uploaded_invalid_or_private_key_files(client, gateway):
+    priv = client.post(
+        "/verify-code",
+        data=VERIFY,
+        files={"ssh_public_key_file": ("id_ed25519", b"-----BEGIN OPENSSH PRIVATE KEY-----\nsecret", "text/plain")},
+    )
+    assert priv.status_code == 400
+    assert "Do not upload private keys" in priv.text
+    assert "secret" not in priv.text
+
+    binary = client.post(
+        "/verify-code",
+        data=VERIFY,
+        files={"ssh_public_key_file": ("bad.pub", b"\xff\xfe\x00\x01", "application/octet-stream")},
+    )
+    assert binary.status_code == 400
+    assert "UTF-8 text" in binary.text
+
+    large = client.post(
+        "/verify-code",
+        data=VERIFY,
+        files={"ssh_public_key_file": ("big.pub", b"A" * 16385, "text/plain")},
+    )
+    assert large.status_code == 400
+    assert "too large" in large.text
+    gateway.request.assert_not_called()
+
+
+def test_template_escapes_untrusted_input(client):
+    xss = '<script>alert("xss")</script>'
+    email_err = client.post("/request-code", data={"email": xss})
+    assert email_err.status_code == 422
+    assert xss not in email_err.text
+    assert "&lt;script&gt;" in email_err.text
+
+    code_err = client.post("/verify-code", data={**VERIFY, "code": "bad", "name": xss, "ssh_public_key": PUBLIC_KEY})
+    assert code_err.status_code == 422
+    assert xss not in code_err.text
+    assert "&lt;script&gt;" in code_err.text
 
 
 def test_api_status_and_read_only_permissions(client, gateway):

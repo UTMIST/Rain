@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}SSH key registered · Rain UTMIST{% endblock %}
+
+{% block scripts %}
+<script src="/static/portal.js" defer></script>
+{% endblock %}
+
+{% block heading %}SSH key registered{% endblock %}
+
+{% block subtitle %}
+<p class="lead">Your cluster account is provisioned and ready for SSH access.</p>
+{% endblock %}
+
+{% block content %}
+<div class="alert alert-success">
+  <svg class="alert-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+    <polyline points="22 4 12 14.01 9 11.01"></polyline>
+  </svg>
+  <span>Provisioned login <code>{{ result.slurm_username }}</code> on cluster <strong>{{ result.cluster }}</strong>.</span>
+</div>
+
+<dl class="detail-grid">
+  <div class="detail-item">
+    <dt>Username</dt>
+    <dd><code>{{ result.slurm_username }}</code></dd>
+  </div>
+  <div class="detail-item">
+    <dt>Cluster</dt>
+    <dd>{{ result.cluster }}</dd>
+  </div>
+  <div class="detail-item">
+    <dt>Slurm account</dt>
+    <dd><code>{{ result.account }}</code></dd>
+  </div>
+  <div class="detail-item">
+    <dt>Person ID</dt>
+    <dd><code>{{ result.person_id }}</code></dd>
+  </div>
+  <div class="detail-item detail-wide">
+    <dt>Key fingerprint</dt>
+    <dd><code>{{ result.ssh_key_fingerprint }}</code></dd>
+  </div>
+</dl>
+
+<section class="command-section">
+  <h2>Connect via SSH</h2>
+
+  <div class="command-block">
+    <span class="command-label">1. Connect directly</span>
+    <div class="command-row">
+      <code id="cmd-ssh">ssh -i {{ identity_file }} {{ result.slurm_username }}@{{ hostname }}</code>
+      <button type="button" class="btn btn-copy" data-copy-target="cmd-ssh">Copy</button>
+    </div>
+    <p class="field-hint">Passing <code>-i</code> tells SSH which private key to use so it does not prompt for a password. Adjust <code>{{ identity_file }}</code> if your key is stored elsewhere.</p>
+  </div>
+
+  <div class="command-block">
+    <div class="command-header">
+      <span class="command-label">2. Optional: add to <code>~/.ssh/config</code> for short-name login</span>
+    </div>
+    <div class="code-card">
+      <pre class="command-pre"><code id="ssh-config-snippet">Host utmist
+  HostName {{ hostname }}
+  User {{ result.slurm_username }}
+  IdentityFile {{ identity_file }}
+  IdentitiesOnly yes</code></pre>
+      <button type="button" class="btn btn-copy code-card-copy" data-copy-target="ssh-config-snippet">Copy config</button>
+    </div>
+    <div class="command-row">
+      <code id="cmd-ssh-short">ssh utmist</code>
+      <button type="button" class="btn btn-copy" data-copy-target="cmd-ssh-short">Copy</button>
+    </div>
+  </div>
+</section>
+
+<div class="actions">
+  <a href="/" class="btn btn-ghost">Register another key</a>
+</div>
+{% endblock %}

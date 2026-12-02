@@ -19,6 +19,7 @@ def page(content, error="", status=200):
   <h1>Request access to UTMIST Compute</h1>
   {notice}
   {content}
+  <p><a href="https://github.com/UTMIST/Rain/blob/main/public-site/ACCESS.md">First login guide and SSH help</a></p>
 </main>
 </html>""",
         status_code=status,

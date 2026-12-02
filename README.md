@@ -1,15 +1,14 @@
 # UTMIST Compute Platform Slurm Setup
 
-## Obtaining Access
+## Get compute access
 
-Open [compute.utmist.ca](https://compute.utmist.ca/) for the public access
-guide. After the private endpoint is enabled, the same address opens the Rain
-registration portal on the UTMIST Tailscale network. Use the SSH username shown
-after verifying your Misty email and registering your public key.
+Start with the [first login guide](public-site/ACCESS.md). It walks you through
+getting a Tailscale invite, registering your laptop, and signing in with SSH.
+Keep the guide open while you use [the compute portal](https://compute.utmist.ca/).
 
-During the transition, the existing [tailnet portal](http://utmist.tail459b5e.ts.net:8081/)
-is available until the compute team retires the old listener. The
-[public site deployment guide](public-site/README.md) covers the Vercel cutover.
+Before the private hostname cutover, members use the [original tailnet portal](http://utmist.tail459b5e.ts.net:8081/)
+and SSH host `utmist.tail459b5e.ts.net`. After cutover, use `compute.utmist.ca`
+for both. To update the public instructions, [edit and preview the guide](public-site/README.md).
 
 ## Build and test
 

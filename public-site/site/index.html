@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How UTMIST members connect to the private compute cluster and register an SSH key.">
+  <title>Compute access · UTMIST</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header><strong>UTMIST</strong><span>University of Toronto Machine Intelligence Student Team</span></header>
+  <main>
+    <h1>Connect to UTMIST compute</h1>
+    <p class="intro">The registration portal is on UTMIST’s private network. Join the network to register an SSH key and get your cluster login.</p>
+    <ol>
+      <li>
+        <h2>Get a network invitation</h2>
+        <p>Ask the compute team in the UTMIST Discord for a Tailscale invite. You’ll also need access to the email address on your active Misty account.</p>
+      </li>
+      <li>
+        <h2>Connect your device</h2>
+        <p><a href="https://tailscale.com/download">Install Tailscale</a>, accept the invite and connect to the UTMIST network. Keep Tailscale DNS enabled.</p>
+      </li>
+      <li>
+        <h2>Register your SSH public key</h2>
+        <p>Open this address again while connected. The private portal will ask for your Misty email, a verification code and your public key (the <code>.pub</code> file). Your private key stays on your device.</p>
+        <a class="action" href="https://compute.utmist.ca/">Open registration portal <span aria-hidden="true">→</span></a>
+      </li>
+    </ol>
+    <details>
+      <summary>Already connected but still seeing this guide?</summary>
+      <p>Check that Tailscale shows the UTMIST network and that your browser uses the system DNS resolver. Reopen the address in a fresh browser window. If this page persists, contact the compute team in Discord.</p>
+    </details>
+    <details>
+      <summary>Where do I find my SSH public key?</summary>
+      <p>On macOS or Linux, look for a file such as <code>~/.ssh/id_ed25519.pub</code>. If you need a new key, follow the <a href="https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent">OpenSSH key generation guide</a>. After registration, the portal gives you the SSH command for your username.</p>
+    </details>
+  </main>
+</body>
+</html>

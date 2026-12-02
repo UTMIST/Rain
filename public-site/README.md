@@ -31,10 +31,11 @@ resolver can be rolled back independently.
 
 ## Brand assets
 
-The wordmark and painting mascot come from the UTMIST homepage. The typeface is
+The blue-and-white Misty logo was supplied by UTMIST for the compute guide.
+The wordmark comes from the UTMIST homepage. The typeface is
 Instrument Sans, distributed locally with its SIL Open Font License. The page
 uses the homepage's ink and indigo plus Misty's neutral interface colors.
-[UTMIST artwork](https://github.com/UTMIST/UTMIST/tree/c7fe8cab6dab90e12b94e7cab63cfdfc605b8332/client/public/home-redesign)
+[UTMIST wordmark](https://github.com/UTMIST/UTMIST/tree/c7fe8cab6dab90e12b94e7cab63cfdfc605b8332/client/public/home-redesign)
 · [Misty colors](https://github.com/UTMIST/Misty/blob/aa83c5f1ac145083787da6ed7afd9569dee8618b/discord-bot/src/web/public/style.css)
 · [Font license](site/fonts/OFL.txt)
 

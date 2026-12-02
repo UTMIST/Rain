@@ -24,7 +24,7 @@ SSHD_CONFIG="${SSHD_CONFIG:-/etc/ssh/sshd_config}"
 SSHD_BIN="${SSHD_BIN:-}"
 NO_SSHD_RELOAD="${NO_SSHD_RELOAD:-0}"
 PASSWD_FILE="${PASSWD_FILE:-/etc/passwd}"
-HOME_BASE="${HOME_BASE:-/home}"
+HOME_BASE="${HOME_BASE:-}"
 
 MODE="apply"
 while [[ $# -gt 0 ]]; do
@@ -138,46 +138,27 @@ inspect_sshd_config() {
 installed_rain_is_legacy() {
   local venv_python="${INSTALL_DIR}/venv/bin/python"
   [[ -x "${venv_python}" ]] || return 1
-  "${venv_python}" -c 'import rain; raise SystemExit(0 if hasattr(rain, "install_authorized_key") else 1)' 2>/dev/null
-}
-
-ensure_keys_store_permissions() {
-  if [[ $(id -u) -eq 0 ]]; then
-    install -d -o root -g root -m 0755 "${KEYS_DIR}"
-  else
-    install -d -m 0755 "${KEYS_DIR}"
-  fi
-
-  local key_file
-  shopt -s nullglob
-  for key_file in "${KEYS_DIR}"/*.pub; do
-    if [[ -L "${key_file}" ]]; then
-      echo "ERROR: Refusing symlink inside managed SSH key store: ${key_file}" >&2
-      return 1
-    fi
-    if [[ -f "${key_file}" ]]; then
-      if [[ $(id -u) -eq 0 ]]; then
-        chown 0:0 "${key_file}"
-      fi
-      chmod 0644 "${key_file}"
-    fi
-  done
-  shopt -u nullglob
+  "${venv_python}" -I -c 'import rain; raise SystemExit(0 if hasattr(rain, "install_authorized_key") else 1)' 2>/dev/null
 }
 
 warn_unmigrated_home_keys() {
   if [[ ! -r "${PASSWD_FILE}" ]]; then
     return 0
   fi
-  local user
-  while IFS=: read -r user _ _ _ _ _ _; do
+  local user home
+  while IFS=: read -r user _ _ _ _ home _; do
     [[ "${user}" == msty-* ]] || continue
-    local home_auth="${HOME_BASE}/${user}/.ssh/authorized_keys"
+    if [[ -n "${HOME_BASE}" ]]; then home="${HOME_BASE}/${user}"; fi
+    [[ "${home}" == /* ]] || continue
+    local home_auth="${home}/.ssh/authorized_keys"
     local central_key="${KEYS_DIR}/${user}.pub"
-    if [[ -f "${home_auth}" && ! -f "${central_key}" ]]; then
-      echo "WARNING: ${user} has ${home_auth} but no managed key at ${central_key}." >&2
-      echo "         Per security policy, home keys are not bulk-imported; ask ${user} to re-register via the portal or have an admin verify and add it." >&2
+    [[ -f "${home_auth}" ]] || continue
+    if [[ -f "${central_key}" ]]; then
+      echo "WARNING: ${user} has legacy home keys. Older devices may be missing from ${central_key}." >&2
+    else
+      echo "WARNING: ${user} has legacy home keys but no managed key at ${central_key}." >&2
     fi
+    echo "         Devices with home-only keys must re-register or have their keys confirmed by an administrator." >&2
   done < "${PASSWD_FILE}"
 }
 
@@ -237,8 +218,13 @@ EOF
 
 sshd_state="$(inspect_sshd_config)"
 
+prepare_store() {
+  "${PYTHON_BIN:-/usr/bin/python3}" -I "${SCRIPT_DIR}/prepare-key-store.py" "${KEYS_DIR}" "$1"
+}
+
 if [[ "${MODE}" == "check" ]]; then
-  if [[ -f "${MARKER_FILE}" && "${sshd_state}" == "rain" ]] && ! installed_rain_is_legacy; then
+  prepare_store check
+  if [[ -d "${KEYS_DIR}" && -f "${MARKER_FILE}" && "${sshd_state}" == "rain" ]] && ! installed_rain_is_legacy; then
     exit 0
   fi
   exit 10
@@ -247,11 +233,6 @@ fi
 # ------------------------------------------------------------------------------
 # Apply mode (idempotent)
 # ------------------------------------------------------------------------------
-if [[ -f "${MARKER_FILE}" && "${sshd_state}" == "rain" ]]; then
-  echo "--> Managed SSH keys migration already applied (${MARKER_FILE}); skipping."
-  exit 0
-fi
-
 if [[ "${sshd_state}" == "missing" ]]; then
   echo "ERROR: ${SSHD_CONFIG} does not exist or is not readable." >&2
   exit 1
@@ -263,7 +244,13 @@ if [[ "${sshd_state}" == "conflict" ]]; then
   exit 1
 fi
 
-ensure_keys_store_permissions
+if [[ -d "${KEYS_DIR}" && -f "${MARKER_FILE}" && "${sshd_state}" == "rain" ]]; then
+  prepare_store check
+  echo "--> Managed SSH keys migration already applied (${MARKER_FILE}); skipping."
+  exit 0
+fi
+
+prepare_store apply
 
 if [[ "${sshd_state}" == "rain" ]]; then
   echo "--> Existing managed SSH key configuration detected in ${SSHD_CONFIG}; recording marker."

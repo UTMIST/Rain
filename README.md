@@ -30,11 +30,10 @@ uv run --locked rain web --fake # for testing webui
 
 ## Deploy on Slurm 
 
-Configure [managed OpenSSH keys](deploy/ssh/README.md) during the first deployment or migration.
+For the first deployment or SSH migration, follow the [on-host installation steps](deploy/ssh/README.md) with console access.
 
-Use the automated deploy script [`deploy/deploy.sh`](deploy/deploy.sh):
+For subsequent releases, run the remote installer from your checkout.
 
 ```sh
-# Or deploy to a remote Slurm node over SSH:
 ./deploy/deploy.sh <user@slurm-host>
 ```

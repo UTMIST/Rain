@@ -13,11 +13,13 @@ members' SSH files. Each registration preserves previously registered devices.
    managed store and the current effective SSH settings.
 2. For logins that should keep access, inventory devices with their owners.
    Older Rain releases stored only the most recent key centrally. Have owners
-   confirm the fingerprints of any
-   additional devices they want to keep. An administrator can add the confirmed
-   public keys to the corresponding central file before switching SSH settings.
+   confirm the fingerprints of any additional devices they want to keep.
+   An administrator can add the confirmed public keys to the corresponding central file before switching SSH settings.
    Do not bulk-import files from home directories or temporary directories.
    A fresh host with no saved member keys can skip the inventory.
+   If the installer reports unsafe ownership or permissions, move the old
+   store aside and populate a fresh store using only owner-confirmed keys.
+   Changing permissions alone cannot establish who added a key.
 3. Build the wheel with `uv build`. Stop rain-web and rain during the switch.
    If test members will register again, move their saved key files out of the
    active store into the administrator backup while both services are stopped.
@@ -36,7 +38,7 @@ members' SSH files. Each registration preserves previously registered devices.
    the configured key directory if it differs from the default. Repeat for your
    administrator and compare with their saved settings. Earlier matching
    rules may win. Reload the distribution's SSH service after validation.
-5. Run `sudo systemctl daemon-reload` and `sudo systemctl start rain rain-web`.
+5. Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now rain rain-web`.
    Test a newly registered key in a fresh SSH session. If preserving existing
    devices, test a previously enrolled key too. Confirm the administrator can
    open a second connection before closing the first.

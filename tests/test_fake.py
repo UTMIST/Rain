@@ -1,4 +1,6 @@
+from configparser import ConfigParser
 from io import StringIO
+from pathlib import Path
 import re
 from unittest.mock import patch
 
@@ -98,3 +100,26 @@ def test_main_fake_cli_option(tmp_path):
     assert run_server.call_args.kwargs == {"host": "127.0.0.1", "port": 9090}
     with TestClient(app) as client:
         assert client.get("/api/status").json()["ok"] is True
+
+
+def test_endpoint_registration_shows_compute_ssh_host(tmp_path, monkeypatch, capsys):
+    unit = ConfigParser(strict=False, interpolation=None)
+    unit.read(Path(__file__).resolve().parents[1] / "deploy/edge/portal-proxy.conf")
+    name, value = unit["Service"]["Environment"].split("=", 1)
+    monkeypatch.setenv(name, value)
+    args = unit["Service"]["ExecStart"].split()[1:]
+    with patch("rain.web.uvicorn.run") as run_server:
+        main([*args, "--fake", "--keys-dir", str(tmp_path / "keys")])
+
+    with TestClient(run_server.call_args.args[0]) as client:
+        step = client.post("/request-code", data={"email": "student@example.org"})
+        done = client.post("/verify-code", data={
+            "challenge_id": _extract_challenge_id(step.text),
+            "code": _extract_code(capsys.readouterr().err),
+            "name": "Grace Hopper",
+            "ssh_public_key": PUBLIC_KEY,
+        })
+
+    assert done.status_code == 200
+    assert "ssh -i ~/.ssh/id_ed25519 msty-ghopper@compute.utmist.ca" in done.text
+    assert "HostName compute.utmist.ca" in done.text

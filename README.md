@@ -21,14 +21,8 @@ uv run --locked rain web --help
 uv build
 ```
 
-## Deploy on Slurm 
+## Deploy the private compute endpoint
 
-Configure [managed OpenSSH keys](deploy/ssh/README.md) during the first deployment or migration.
-Follow the [private endpoint rollout](deploy/edge/README.md) to stage DNS, HTTPS and firewall changes.
-
-Use the automated deploy script [`deploy/deploy.sh`](deploy/deploy.sh):
-
-```sh
-# Or deploy to a remote Slurm node over SSH:
-./deploy/deploy.sh <user@slurm-host>
-```
+The [operator guide](deploy/edge/README.md) shows where the hostname points
+before and after the switch, how to install the endpoint on a Slurm node, and
+which setting a Tailscale administrator changes to go live.

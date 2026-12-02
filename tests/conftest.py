@@ -65,7 +65,7 @@ def app(gateway, slurm_commands, tmp_path):
         patch("rain.pwd.getpwall", return_value=[]),
         patch("rain.PROVISION_LOCK", tmp_path / "provision.lock"),
     ):
-        (tmp_path / "keys").mkdir()
+        (tmp_path / "keys").mkdir(mode=0o700)
         yield create_app(gateway, keys_dir=tmp_path / "keys")
 
 

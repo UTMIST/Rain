@@ -13,7 +13,8 @@ set -euo pipefail
 #   INSTALL_DIR      Target directory (default: /usr/local/lib/misty-slurm-sync)
 #   CONFIG_DIR       Config directory (default: /etc/misty-slurm-sync)
 #   KEYS_DIR         SSH keys directory (default: /var/lib/rain/keys)
-#   NO_RESTART       If set to 1, skip restarting systemd services
+#   NO_RESTART       If set to 1, skip Rain service restarts
+#   NO_SSHD_RELOAD   If set to 1, defer the SSH reload for administrator checks
 # ==============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,6 +55,7 @@ if [[ $# -gt 0 && "$1" != "--"* ]]; then
       "${SCRIPT_DIR}/rain-web.service" \
       "${SCRIPT_DIR}/sync.env.example" \
       "${SCRIPT_DIR}/migrate-managed-ssh-keys.sh" \
+      "${SCRIPT_DIR}/prepare-key-store.py" \
       "${SCRIPT_DIR}/deploy.sh" \
       "${REMOTE_TARGET}:${REMOTE_DIR}/"
 
@@ -92,18 +94,20 @@ KEYS_DIR="${KEYS_DIR:-/var/lib/rain/keys}"
 
 MIGRATION_SCRIPT="${SCRIPT_DIR}/migrate-managed-ssh-keys.sh"
 MIGRATION_NEEDED=0
-if [[ -f "${MIGRATION_SCRIPT}" ]]; then
-  set +e
-  KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
-    bash "${MIGRATION_SCRIPT}" --check
-  check_rc=$?
-  set -e
-  if [[ "${check_rc}" -eq 10 ]]; then
-    MIGRATION_NEEDED=1
-  elif [[ "${check_rc}" -ne 0 ]]; then
-    echo "ERROR: Managed SSH keys migration check failed (exit ${check_rc})." >&2
-    exit "${check_rc}"
-  fi
+if [[ ! -f "${MIGRATION_SCRIPT}" ]]; then
+  echo "ERROR: Missing migration script: ${MIGRATION_SCRIPT}" >&2
+  exit 1
+fi
+set +e
+KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
+  bash "${MIGRATION_SCRIPT}" --check
+check_rc=$?
+set -e
+if [[ "${check_rc}" -eq 10 ]]; then
+  MIGRATION_NEEDED=1
+elif [[ "${check_rc}" -ne 0 ]]; then
+  echo "ERROR: Managed SSH keys migration check failed (exit ${check_rc})." >&2
+  exit "${check_rc}"
 fi
 
 # 1. Locate wheel
@@ -180,7 +184,6 @@ fi
 # 4. Setup directories
 echo "--> Ensuring directories exist..."
 install -d -m 0700 "${CONFIG_DIR}"
-install -d -m 0755 "${KEYS_DIR}"
 
 # 5. Seed sync.env if absent
 if [[ ! -f "${CONFIG_DIR}/sync.env" ]]; then
@@ -192,10 +195,8 @@ install -m 0644 "${SCRIPT_DIR}/rain.service" /etc/systemd/system/rain.service
 install -m 0644 "${SCRIPT_DIR}/rain-web.service" /etc/systemd/system/rain-web.service
 
 # 6b. Run one-time managed SSH keys migration (idempotent)
-if [[ -f "${MIGRATION_SCRIPT}" ]]; then
-  KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
-    bash "${MIGRATION_SCRIPT}" --apply
-fi
+KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
+  bash "${MIGRATION_SCRIPT}" --apply
 
 # 7. Reload and restart systemd
 if [[ "$NO_RESTART" -ne 1 ]] && command -v systemctl >/dev/null 2>&1; then

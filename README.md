@@ -1,5 +1,7 @@
 # UTMIST Compute Platform Slurm Setup
 
+[(this) Github repo](https://github.com/UTMIST/rain)
+
 ## Obtaining Access
 
 current compute platform access instructions:
@@ -18,6 +20,12 @@ uv run --locked pytest
 uv run --locked rain --help
 uv run --locked rain web --help
 uv build
+```
+
+### Development
+
+```sh
+uv run --locked rain web --fake # for testing webui
 ```
 
 ## Deploy on Slurm 

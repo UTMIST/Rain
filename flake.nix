@@ -25,11 +25,13 @@
                 ./README.md
                 (pythonSources ./src)
                 ./src/rain/ultrasonic-cleaner.png
+                ./src/rain/templates
+                ./src/rain/static
                 (pythonSources ./tests)
               ];
             };
             build-system = [ python.pkgs.uv-build ];
-            dependencies = with python.pkgs; [ fastapi pydantic python-multipart uvicorn ];
+            dependencies = with python.pkgs; [ fastapi jinja2 pydantic python-multipart uvicorn ];
             pythonImportsCheck = [ "rain" "rain.web" ];
             doInstallCheck = true;
             nativeInstallCheckInputs = with python.pkgs; [ pytestCheckHook httpx ];

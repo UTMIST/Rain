@@ -10,8 +10,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request as GatewayRequest, build_opener
 from uuid import UUID
 
-from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool, StringConstraints, ValidationError
 import uvicorn
 
@@ -22,6 +23,7 @@ DEFAULT_GATEWAY_URL = "https://gateway-staging-dac4.up.railway.app"
 DEFAULT_ENVIRONMENT = "staging"
 DEFAULT_CLUSTER = "rain"
 DEFAULT_ACCOUNT = "misty-staging"
+DEFAULT_SSH_HOST = "utmist.tail459b5e.ts.net"
 
 
 class MistyClient:
@@ -138,9 +140,10 @@ class Error(BaseModel):
     detail: str
 
 
-def configure_access(person_id, name, key, *, cluster, account, keys_dir):
+def configure_access(person_id, name, key, *, cluster, account, keys_dir, provisioner=None):
+    backend = provisioner or rain
     try:
-        username = rain.provision_login(person_id, name, cluster, account)
+        username = backend.provision_login(person_id, name, cluster, account)
     except rain.UserConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except rain.SyncError as exc:
@@ -148,16 +151,25 @@ def configure_access(person_id, name, key, *, cluster, account, keys_dir):
         raise HTTPException(503, "Could not provision Slurm access. Request a new code to retry.") from exc
 
     try:
-        rain.save_ssh_key(username, key, keys_dir=keys_dir)
+        backend.save_ssh_key(username, key, keys_dir=keys_dir)
     except (OSError, rain.SyncError) as exc:
         raise HTTPException(503, "Could not save the SSH public key.") from exc
     return username
 
 
-def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_ACCOUNT, keys_dir=rain.DEFAULT_KEYS_DIR):
+def create_app(
+    misty: MistyClient,
+    *,
+    cluster=DEFAULT_CLUSTER,
+    account=DEFAULT_ACCOUNT,
+    keys_dir=rain.DEFAULT_KEYS_DIR,
+    ssh_host=DEFAULT_SSH_HOST,
+    provisioner=None,
+):
     app = FastAPI(title="Rain access portal", docs_url=None, redoc_url=None)
     api = APIRouter(responses={code: {"model": Error} for code in (400, 403, 404, 409, 429, 502, 503)})
     target = {"cluster": cluster, "account": account}
+    backend = provisioner or rain
 
     @app.middleware("http")
     async def no_cache(request, call_next):
@@ -201,9 +213,11 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
         if not eligibility(person.person_id).active:
             raise HTTPException(403, "Misty account is not currently active.")
         if key:
-            username = configure_access(person.person_id, data.name, key, keys_dir=keys_dir, **target)
+            username = configure_access(
+                person.person_id, data.name, key, keys_dir=keys_dir, provisioner=provisioner, **target
+            )
         else:
-            username = rain.username(person.person_id, name=data.name)
+            username = backend.username(person.person_id, name=data.name)
         return Approval(
             **person.model_dump(), **target, slurm_username=username,
             slurm_associated=bool(key), ssh_key_configured=bool(key), ssh_key_fingerprint=fingerprint,
@@ -212,9 +226,9 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
     @api.post("/api/check-permissions")
     def check_permissions(data: PersonRequest) -> Permissions:
         person = eligibility(data.person_id)
-        username = rain.username(data.person_id, name=data.name) if person.active else None
+        username = backend.username(data.person_id, name=data.name) if person.active else None
         try:
-            key = rain.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
+            key = backend.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
         except (OSError, rain.SyncError) as exc:
             raise HTTPException(503, "Could not read the managed SSH key store.") from exc
         return Permissions(
@@ -223,11 +237,12 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
         )
 
     app.include_router(api)
+    app.mount("/static", StaticFiles(directory=str(portal.STATIC_DIR)), name="static")
 
     @app.get("/", include_in_schema=False)
     @app.get("/index.html", include_in_schema=False)
-    def home():
-        return portal.email_form()
+    def home(request: Request):
+        return portal.email_form(request)
 
     @app.get("/ultrasonic-cleaner.png", include_in_schema=False)
     def home_image():
@@ -237,33 +252,71 @@ def create_app(misty: MistyClient, *, cluster=DEFAULT_CLUSTER, account=DEFAULT_A
     def request_form(request: Request, email: Annotated[str, Form()] = ""):
         try:
             challenge = request_code(EmailRequest(email=email), request)
-            return portal.code_form(challenge.challenge_id)
+            return portal.code_form(request, challenge.challenge_id)
         except ValidationError:
-            return portal.email_form("Enter a valid email address.", 422)
+            return portal.email_form(request, "Enter a valid email address.", 422, email=email)
         except HTTPException as exc:
-            return portal.email_form(exc.detail, exc.status_code)
+            return portal.email_form(request, exc.detail, exc.status_code, email=email)
 
     @app.post("/verify-code", include_in_schema=False)
-    def verify_form(
+    async def verify_form(
         request: Request,
         challenge_id: Annotated[str, Form()] = "",
         code: Annotated[str, Form()] = "",
         name: Annotated[str, Form()] = "",
         ssh_public_key: Annotated[str, Form()] = "",
+        ssh_key_name: Annotated[str, Form()] = "",
+        ssh_public_key_file: Annotated[UploadFile | None, File()] = None,
     ):
         try:
             challenge = UUID(challenge_id)
         except ValueError:
-            return portal.email_form("Request a new verification code.", 422)
+            return portal.email_form(request, "Request a new verification code.", 422)
+
+        key_text = ssh_public_key
+        key_filename = ssh_key_name
+        if not key_text.strip() and ssh_public_key_file is not None and ssh_public_key_file.filename:
+            if not key_filename:
+                key_filename = ssh_public_key_file.filename
+            raw_bytes = await ssh_public_key_file.read(16385)
+            if len(raw_bytes) > 16384:
+                return portal.code_form(
+                    request, challenge, "SSH public key file is too large (maximum 16 KB).", 400, name=name
+                )
+            try:
+                key_text = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                return portal.code_form(
+                    request, challenge, "SSH public key file must be UTF-8 text.", 400, name=name
+                )
+
         try:
-            result = verify_code(Verification(
-                challenge_id=challenge, code=code, name=name, ssh_public_key=ssh_public_key,
-            ), request)
+            result = verify_code(
+                Verification(challenge_id=challenge, code=code, name=name, ssh_public_key=key_text),
+                request,
+            )
         except ValidationError:
-            return portal.code_form(challenge, "Check the code, name, and public key lengths.", 422)
+            return portal.code_form(
+                request,
+                challenge,
+                "Check the code, name, and public key lengths.",
+                422,
+                name=name,
+                ssh_public_key=key_text,
+                ssh_key_name=key_filename,
+            )
         except HTTPException as exc:
-            return portal.code_form(challenge, exc.detail, exc.status_code)
-        return portal.approved(result, request.url.hostname or "rain.local")
+            return portal.code_form(
+                request,
+                challenge,
+                exc.detail,
+                exc.status_code,
+                name=name,
+                ssh_public_key=key_text,
+                ssh_key_name=key_filename,
+            )
+        identity_file = portal.ssh_identity_path(key_text, key_filename)
+        return portal.approved(request, result, ssh_host, identity_file=identity_file)
 
     return app
 
@@ -285,25 +338,65 @@ def load_env_file():
 def main(args=None):
     load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default=os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "127.0.0.1")))
+    parser.add_argument("--host", default=None)
     parser.add_argument("--uds", help="Serve on a Unix socket in a proxy-only directory")
-    parser.add_argument("--port", type=int, default=os.getenv("RAIN_WEB_PORT", os.getenv("PORT", "8080")))
+    parser.add_argument("--port", type=int, default=int(os.getenv("RAIN_WEB_PORT", os.getenv("PORT", "8080"))))
     parser.add_argument("--gateway-url", default=os.getenv("MISTY_GATEWAY_URL", DEFAULT_GATEWAY_URL))
     parser.add_argument("--api-key", default=os.getenv("MISTY_GATEWAY_API_KEY", ""))
     parser.add_argument("--environment", default=os.getenv("MISTY_ENVIRONMENT", DEFAULT_ENVIRONMENT))
     parser.add_argument("--cluster", default=os.getenv("SLURM_CLUSTER", DEFAULT_CLUSTER))
     parser.add_argument("--account", default=os.getenv("SLURM_ACCOUNT", DEFAULT_ACCOUNT))
-    parser.add_argument("--keys-dir", default=os.getenv("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR))
+    parser.add_argument("--ssh-host", default=os.getenv("RAIN_SSH_HOST", DEFAULT_SSH_HOST))
+    parser.add_argument("--keys-dir", default=None)
+    parser.add_argument(
+        "--fake",
+        "--dev",
+        action="store_true",
+        help="use in-memory fake Misty, Slurm, and SSH backends and print verification codes to the CLI",
+    )
     options = parser.parse_args(args)
+
+    if options.fake:
+        from rain.fake import FakeCluster, FakeMistyClient
+
+        host = options.host or os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "127.0.0.1"))
+        explicit_keys_dir = options.keys_dir or os.getenv("RAIN_KEYS_DIR")
+        fake_cluster = FakeCluster(keys_dir=Path(explicit_keys_dir)) if explicit_keys_dir else FakeCluster()
+        misty = FakeMistyClient(environment=options.environment)
+        keys_dir = str(fake_cluster.keys_dir)
+        provisioner = fake_cluster
+        print(
+            "\n"
+            + "=" * 60
+            + "\n"
+            + "Rain local fake mode enabled (no real Misty, Slurm, or OS changes)\n"
+            + f"  Portal URL:  http://{host}:{options.port}/\n"
+            + f"  Keys dir:    {keys_dir}\n"
+            + "  Tips:        Verification codes print here when requested.\n"
+            + "               Use email 'inactive@example.org' to test inactive-account error.\n"
+            + "               Use full name 'conflict' to test user-conflict error.\n"
+            + "=" * 60,
+            flush=True,
+        )
+    else:
+        host = options.host or os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "127.0.0.1"))
+        keys_dir = options.keys_dir or os.getenv("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR)
+        misty = MistyClient(options.gateway_url, options.api_key, options.environment)
+        provisioner = None
+
     app = create_app(
-        MistyClient(options.gateway_url, options.api_key, options.environment),
-        cluster=options.cluster, account=options.account, keys_dir=options.keys_dir,
+        misty,
+        cluster=options.cluster,
+        account=options.account,
+        keys_dir=keys_dir,
+        ssh_host=options.ssh_host,
+        provisioner=provisioner,
     )
     if options.uds:
         # Only the reverse proxy can traverse the socket's runtime directory.
         uvicorn.run(app, uds=options.uds, forwarded_allow_ips="*")
     else:
-        uvicorn.run(app, host=options.host, port=options.port)
+        uvicorn.run(app, host=host, port=options.port)
 
 
 if __name__ == "__main__":

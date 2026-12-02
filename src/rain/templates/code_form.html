@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Verify &amp; register SSH key · Rain UTMIST{% endblock %}
+
+{% block scripts %}
+<script src="/static/portal.js" defer></script>
+{% endblock %}
+
+{% block subtitle %}
+<p class="lead">Check your inbox for the verification code, then drop or paste your OpenSSH public key.</p>
+{% endblock %}
+
+{% block content %}
+<form method="post" action="/verify-code" enctype="multipart/form-data" class="stack-form" id="verify-form">
+  <input type="hidden" name="challenge_id" value="{{ challenge_id }}">
+  <input type="hidden" name="ssh_key_name" id="ssh-key-name" value="{{ ssh_key_name }}">
+
+  <div class="field-row">
+    <div class="field">
+      <label for="code-input">Verification code</label>
+      <input
+        id="code-input"
+        name="code"
+        class="code-input"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        pattern="[0-9]{6}"
+        maxlength="6"
+        placeholder="000000"
+        required
+        autofocus
+      >
+      <p class="field-hint">6-digit code from your email.</p>
+    </div>
+
+    <div class="field">
+      <label for="name-input">Full name <span class="label-optional">(optional)</span></label>
+      <input
+        id="name-input"
+        name="name"
+        value="{{ name }}"
+        placeholder="Ada Lovelace"
+        autocomplete="name"
+        maxlength="200"
+      >
+      <p class="field-hint">Used to derive your cluster username.</p>
+    </div>
+  </div>
+
+  <div class="field">
+    <div class="field-header">
+      <label for="ssh-public-key">OpenSSH public key</label>
+      <span class="field-badge"><code>.pub</code> only</span>
+    </div>
+
+    <div class="dropzone" id="ssh-key-dropzone" data-dropzone>
+      <input
+        type="file"
+        id="ssh-key-file"
+        name="ssh_public_key_file"
+        accept=".pub,text/plain,.txt"
+        class="sr-only"
+      >
+      <div class="dropzone-prompt">
+        <svg class="dropzone-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <div class="dropzone-copy">
+          <strong>Drag &amp; drop your <code>.pub</code> file here</strong>
+          <span>or <label for="ssh-key-file" class="dropzone-browse">browse from your computer</label> (e.g. <code>~/.ssh/id_ed25519.pub</code>)</span>
+        </div>
+      </div>
+
+      <div class="dropzone-status" id="ssh-key-file-status" hidden aria-live="polite">
+        <span class="status-pill" id="ssh-key-file-summary"></span>
+        <button type="button" class="btn-link" id="ssh-key-clear">Clear</button>
+      </div>
+
+      <div class="alert alert-inline" id="ssh-key-client-error" role="alert" hidden></div>
+
+      <textarea
+        id="ssh-public-key"
+        name="ssh_public_key"
+        rows="4"
+        maxlength="8192"
+        placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... you@laptop"
+        spellcheck="false"
+      >{{ ssh_public_key }}</textarea>
+    </div>
+    <p class="field-hint">Supported: <code>ssh-ed25519</code>, <code>ssh-rsa</code>, <code>ecdsa-sha2-*</code>, and hardware <code>sk-*</code> public keys. Never upload a private key.</p>
+  </div>
+
+  <div class="actions actions-split">
+    <a href="/" class="btn btn-ghost">Request a new code</a>
+    <button type="submit" class="btn btn-primary">Verify and register key</button>
+  </div>
+</form>
+{% endblock %}

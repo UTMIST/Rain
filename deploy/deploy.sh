@@ -21,7 +21,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/lib/misty-slurm-sync}"
 CONFIG_DIR="${CONFIG_DIR:-/etc/misty-slurm-sync}"
-KEYS_DIR="${KEYS_DIR:-/var/lib/rain/keys}"
+KEYS_DIR="${KEYS_DIR:-}"
 PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3}"
 NO_RESTART="${NO_RESTART:-0}"
 
@@ -53,6 +53,7 @@ if [[ $# -gt 0 && "$1" != "--"* ]]; then
       "${SCRIPT_DIR}/rain.service" \
       "${SCRIPT_DIR}/rain-web.service" \
       "${SCRIPT_DIR}/sync.env.example" \
+      "${SCRIPT_DIR}/migrate-managed-ssh-keys.sh" \
       "${SCRIPT_DIR}/deploy.sh" \
       "${REMOTE_TARGET}:${REMOTE_DIR}/"
 
@@ -72,6 +73,38 @@ fi
 echo "======================================================================"
 echo " Starting Rain Deployment on $(hostname)"
 echo "======================================================================"
+
+if [[ -z "${KEYS_DIR}" && -r "${CONFIG_DIR}/sync.env" ]]; then
+  env_keys_dir="$(
+    awk -F= '/^[[:space:]]*RAIN_KEYS_DIR[[:space:]]*=/{
+      val=$2
+      sub(/[[:space:]]*#.*/, "", val)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+      gsub(/^["'\'']|["'\'']$/, "", val)
+      print val
+    }' "${CONFIG_DIR}/sync.env" | tail -n 1
+  )"
+  if [[ -n "${env_keys_dir}" ]]; then
+    KEYS_DIR="${env_keys_dir}"
+  fi
+fi
+KEYS_DIR="${KEYS_DIR:-/var/lib/rain/keys}"
+
+MIGRATION_SCRIPT="${SCRIPT_DIR}/migrate-managed-ssh-keys.sh"
+MIGRATION_NEEDED=0
+if [[ -f "${MIGRATION_SCRIPT}" ]]; then
+  set +e
+  KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
+    bash "${MIGRATION_SCRIPT}" --check
+  check_rc=$?
+  set -e
+  if [[ "${check_rc}" -eq 10 ]]; then
+    MIGRATION_NEEDED=1
+  elif [[ "${check_rc}" -ne 0 ]]; then
+    echo "ERROR: Managed SSH keys migration check failed (exit ${check_rc})." >&2
+    exit "${check_rc}"
+  fi
+fi
 
 # 1. Locate wheel
 WHEEL_PATH=""
@@ -103,6 +136,15 @@ if [[ -z "${WHEEL_PATH}" || ! -f "${WHEEL_PATH}" ]]; then
 fi
 
 echo "--> Using package: ${WHEEL_PATH}"
+
+if [[ "${MIGRATION_NEEDED}" -eq 1 && "$NO_RESTART" -ne 1 ]] && command -v systemctl >/dev/null 2>&1; then
+  echo "--> Outdated key layout detected; stopping Rain services during migration..."
+  for service in rain-web.service rain.service; do
+    if systemctl is-active --quiet "${service}" 2>/dev/null; then
+      systemctl stop "${service}"
+    fi
+  done
+fi
 
 # 2. Setup install directory and virtual environment
 echo "--> Setting up virtualenv in ${INSTALL_DIR}..."
@@ -148,6 +190,12 @@ fi
 # 6. Install systemd services
 install -m 0644 "${SCRIPT_DIR}/rain.service" /etc/systemd/system/rain.service
 install -m 0644 "${SCRIPT_DIR}/rain-web.service" /etc/systemd/system/rain-web.service
+
+# 6b. Run one-time managed SSH keys migration (idempotent)
+if [[ -f "${MIGRATION_SCRIPT}" ]]; then
+  KEYS_DIR="${KEYS_DIR}" CONFIG_DIR="${CONFIG_DIR}" INSTALL_DIR="${INSTALL_DIR}" \
+    bash "${MIGRATION_SCRIPT}" --apply
+fi
 
 # 7. Reload and restart systemd
 if [[ "$NO_RESTART" -ne 1 ]] && command -v systemctl >/dev/null 2>&1; then

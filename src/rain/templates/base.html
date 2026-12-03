@@ -3,69 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Request access · Rain UTMIST{% endblock %}</title>
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}Log in with Misty · UTMIST Compute{% endblock %}</title>
   <link rel="stylesheet" href="/static/styles.css">
   {% block scripts %}{% endblock %}
 </head>
 <body>
-  <div class="page-shell">
-    <header class="site-header">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="3"></rect>
-            <path d="M9 9h6v6H9z"></path>
-            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"></path>
-          </svg>
-        </span>
+  <a class="skip" href="#registration">Skip to registration</a>
+  <header class="home-dark">
+    <nav class="container navigation" aria-label="Main navigation">
+      <a class="wordmark" href="https://utmist.ca/" aria-label="UTMIST home">
+        <img src="/static/brand/utmist-wordmark.png" alt="UTMIST" width="413" height="126">
+      </a>
+      <a href="https://compute.utmist.ca/">Compute guide</a>
+      <a class="nav-discord" href="https://discord.com/invite/88mSPw8">UTMIST Discord</a>
+    </nav>
+  </header>
+  <main>
+    <div class="home-dark">
+      <div class="container hero">
         <div>
-          <span class="brand-name">UTMIST Compute</span>
-          <span class="brand-sub">Slurm Access Portal · Rain</span>
+          <h1>{% block heading %}Log in with <strong>Misty</strong>{% endblock %}</h1>
+          <p class="intro">{% block subtitle %}{% endblock %}</p>
         </div>
+        <img class="mascot" src="/static/brand/misty-logo.png" alt="" width="707" height="1000">
       </div>
-      {% if step %}
-      <nav class="stepper" aria-label="Onboarding progress">
-        <span class="step{% if step == 1 %} is-active{% elif step > 1 %} is-done{% endif %}">
-          <span class="step-num">1</span>
-          <span class="step-label">Email</span>
-        </span>
-        <span class="step-sep" aria-hidden="true"></span>
-        <span class="step{% if step == 2 %} is-active{% elif step > 2 %} is-done{% endif %}">
-          <span class="step-num">2</span>
-          <span class="step-label">Verify &amp; Key</span>
-        </span>
-        <span class="step-sep" aria-hidden="true"></span>
-        <span class="step{% if step == 3 %} is-active{% endif %}">
-          <span class="step-num">3</span>
-          <span class="step-label">Ready</span>
-        </span>
-      </nav>
-      {% endif %}
-    </header>
-
-    <main class="card">
-      <div class="card-header">
-        <h1>{% block heading %}Request access to UTMIST Compute{% endblock %}</h1>
-        {% block subtitle %}{% endblock %}
-      </div>
-
-      {% if error %}
-      <div class="alert alert-error" role="alert">
-        <svg class="alert-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="12" y1="8" x2="12" y2="12"></line>
-          <line x1="12" y1="16" x2="12.01" y2="16"></line>
-        </svg>
-        <span>{{ error }}</span>
-      </div>
-      {% endif %}
-
-      {% block content %}{% endblock %}
-    </main>
-
-    <footer class="site-footer">
-      <p>Single-node Slurm cluster access for active Misty members. <a href="https://github.com/UTMIST/Rain/blob/main/public-site/ACCESS.md">First login guide and SSH help</a>.</p>
-    </footer>
-  </div>
+    </div>
+    <div class="container workspace">
+      <aside aria-label="Registration progress">
+        <ol class="progress" role="list">
+          {% for label in ["Misty email", "Verify key", "SSH login"] %}
+          <li{% if step == loop.index %} aria-current="step"{% endif %}>
+            <span class="step-number" aria-hidden="true">{{ loop.index }}</span>{{ label }}
+          </li>
+          {% endfor %}
+        </ol>
+      </aside>
+      <section class="panel" id="registration" tabindex="-1" aria-label="Registration">
+        {% if error %}
+        <p class="alert alert-error" role="alert">{{ error }}</p>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </section>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container"><a href="https://compute.utmist.ca/#help">First login guide and SSH help</a></div>
+  </footer>
 </body>
 </html>

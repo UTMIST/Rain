@@ -1,14 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Verify &amp; register SSH key · Rain UTMIST{% endblock %}
+{% block title %}Verify and register your key · UTMIST Compute{% endblock %}
 
 {% block scripts %}
 <script src="/static/portal.js" defer></script>
 {% endblock %}
 
-{% block subtitle %}
-<p class="lead">Check your inbox for the verification code, then drop or paste your OpenSSH public key.</p>
-{% endblock %}
+{% block heading %}Register your <strong>SSH key</strong>{% endblock %}
+{% block subtitle %}Enter the code from your Misty email, then upload or paste your public key.{% endblock %}
 
 {% block content %}
 <form method="post" action="/verify-code" enctype="multipart/form-data" class="stack-form" id="verify-form">
@@ -25,12 +24,12 @@
         inputmode="numeric"
         autocomplete="one-time-code"
         pattern="[0-9]{6}"
+        aria-describedby="code-hint"
         maxlength="6"
         placeholder="000000"
         required
-        autofocus
       >
-      <p class="field-hint">6-digit code from your email.</p>
+      <p class="field-hint" id="code-hint">6-digit code from your email.</p>
     </div>
 
     <div class="field">
@@ -41,9 +40,10 @@
         value="{{ name }}"
         placeholder="Ada Lovelace"
         autocomplete="name"
+        aria-describedby="name-hint"
         maxlength="200"
       >
-      <p class="field-hint">Used to derive your cluster username.</p>
+      <p class="field-hint" id="name-hint">Used to generate your compute username.</p>
     </div>
   </div>
 
@@ -59,6 +59,7 @@
         id="ssh-key-file"
         name="ssh_public_key_file"
         accept=".pub,text/plain,.txt"
+        aria-label="Upload an OpenSSH public key file"
         class="sr-only"
       >
       <div class="dropzone-prompt">
@@ -83,18 +84,19 @@
       <textarea
         id="ssh-public-key"
         name="ssh_public_key"
+        aria-describedby="key-hint"
         rows="4"
         maxlength="8192"
         placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... you@laptop"
         spellcheck="false"
       >{{ ssh_public_key }}</textarea>
     </div>
-    <p class="field-hint">Supported: <code>ssh-ed25519</code>, <code>ssh-rsa</code>, <code>ecdsa-sha2-*</code>, and hardware <code>sk-*</code> public keys. Never upload a private key.</p>
+    <p class="field-hint" id="key-hint">Supported: <code>ssh-ed25519</code>, <code>ssh-rsa</code>, <code>ecdsa-sha2-*</code>, and hardware <code>sk-*</code> public keys. Never upload a private key.</p>
   </div>
 
   <div class="actions actions-split">
-    <a href="/" class="btn btn-ghost">Request a new code</a>
-    <button type="submit" class="btn btn-primary">Verify and register key</button>
+    <button type="submit" class="btn-primary">Verify and register key<span class="arrow"><img src="/static/brand/cta-arrow.svg" alt="" width="18" height="18"></span></button>
+    <a href="/">Request a new code</a>
   </div>
 </form>
 {% endblock %}

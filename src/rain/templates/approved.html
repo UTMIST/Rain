@@ -58,10 +58,10 @@
 
   <div class="command-block">
     <div class="command-header">
-      <span class="command-label">2. Optional: add to <code>~/.ssh/config</code> for short-name login</span>
+      <span class="command-label">2. Add to <code>~/.ssh/config</code> to use <code>compute.utmist.ca</code></span>
     </div>
     <div class="code-card">
-      <pre class="command-pre"><code id="ssh-config-snippet">Host utmist
+      <pre class="command-pre"><code id="ssh-config-snippet">Host utmist compute.utmist.ca
   HostName {{ hostname }}
   User {{ result.slurm_username }}
   IdentityFile {{ identity_file }}
@@ -69,7 +69,7 @@
       <button type="button" class="btn btn-copy code-card-copy" data-copy-target="ssh-config-snippet">Copy config</button>
     </div>
     <div class="command-row">
-      <code id="cmd-ssh-short">ssh utmist</code>
+      <code id="cmd-ssh-short">ssh {{ result.slurm_username }}@compute.utmist.ca</code>
       <button type="button" class="btn btn-copy" data-copy-target="cmd-ssh-short">Copy</button>
     </div>
   </div>

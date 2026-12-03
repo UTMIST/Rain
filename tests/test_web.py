@@ -53,7 +53,8 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert "SSH key registered" in done.text
     username = rain.username(PERSON_ID)
     assert f"ssh -i ~/.ssh/id_ed25519 {username}@utmist.tail459b5e.ts.net" in done.text
-    assert "Host utmist" in done.text
+    assert "Host utmist compute.utmist.ca" in done.text
+    assert f"ssh {username}@compute.utmist.ca" in done.text
     assert "HostName utmist.tail459b5e.ts.net" in done.text
     assert f"User {username}" in done.text
     assert "IdentityFile ~/.ssh/id_ed25519" in done.text

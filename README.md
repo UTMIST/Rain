@@ -4,9 +4,9 @@
 
 ## Get compute access
 
-Follow the [three-step member guide](public-site/ACCESS.md) to join Tailscale, register your key and SSH into `compute.utmist.ca`.
+Follow the [three-step member guide](public-site/ACCESS.md) to accept the compute machine share, register your key and SSH into `compute.utmist.ca`.
 
-Before the hostname switch, use the [old registration portal](http://utmist.tail459b5e.ts.net:8081/) and SSH to `utmist.tail459b5e.ts.net`.
+[Log in with Misty](https://utmist.tail459b5e.ts.net/) while connected to Tailscale.
 
 ## Build and test
 
@@ -32,5 +32,5 @@ uv run --locked rain web --fake # for testing webui
 
 And then enter the admin password a bunch of times.
 
-- [Compute host and Tailscale DNS](deploy/edge/README.md)
+- [Private registration on the shared compute host](deploy/edge/sharing.md)
 - [Public guide on Vercel](public-site/README.md)

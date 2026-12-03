@@ -39,14 +39,23 @@ const questions = sections(help.body, "h3");
 if (!steps.length || !questions.length) {
   throw new Error("Add a ### heading for each setup step and each help question.");
 }
+// The final #### subsection of step two is also embedded in the private portal.
+const registration = steps[1];
+const keyHelp = registration && sections(registration.body, "h4");
+if (keyHelp?.length !== 1) {
+  throw new Error("Step two in ACCESS.md needs one #### subsection for SSH key help.");
+}
+const [{ title: keyTitle, body: keyBody }] = keyHelp;
+const keyDetails = `<details class="help-box"><summary>${keyTitle}<span aria-hidden="true">+</span></summary><div>${render(keyBody)}</div></details>`;
 const values = {
   title: pages[0].title,
   intro: introduction(pages[0].body),
   setupTitle: setup.title,
   setupIntro: introduction(setup.body),
-  steps: steps.map(step =>
-    `<li class="step-card"><h3>${step.title}</h3>${render(step.body)}</li>`
-  ).join("\n"),
+  steps: steps.map(step => {
+    const body = step === registration ? introduction(step.body) + keyDetails : render(step.body);
+    return `<li class="step-card"><h3>${step.title}</h3>${body}</li>`;
+  }).join("\n"),
   helpTitle: help.title,
   helpIntro: introduction(help.body),
   questions: questions.map(question =>
@@ -59,3 +68,7 @@ const html = template.replace(/{{(\w+)}}/g, (_, name) => {
   return values[name];
 });
 await writeFile(new URL("./site/index.html", import.meta.url), html);
+if (process.argv.includes("--portal")) {
+  const partial = new URL("../src/rain/templates/ssh_key_help.html", import.meta.url);
+  await writeFile(partial, `{# Generated from public-site/ACCESS.md by npm run build:all. #}\n${keyDetails}\n`);
+}

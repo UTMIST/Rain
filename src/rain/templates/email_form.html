@@ -22,10 +22,5 @@
     <button type="submit" class="btn-primary">Send verification code<span class="arrow"><img src="/static/brand/cta-arrow.svg" alt="" width="18" height="18"></span></button>
   </div>
 </form>
-<details class="help-box">
-  <summary>Need an SSH public key?<span aria-hidden="true">+</span></summary>
-  <p>Open PowerShell on Windows or Terminal on macOS or Linux and run:</p>
-  <pre><code>ssh-keygen -t ed25519</code></pre>
-  <p>Keep any existing key when prompted. Upload only the file ending in <code>.pub</code>. The <a href="https://compute.utmist.ca/#setup">compute guide</a> shows how to copy it.</p>
-</details>
+{% include "ssh_key_help.html" %}
 {% endblock %}

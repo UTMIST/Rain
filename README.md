@@ -11,6 +11,8 @@ Follow the [three-step member guide](public-site/ACCESS.md) to accept the comput
 ## Build and test
 
 ```sh
+npm --prefix public-site ci
+npm --prefix public-site run build:all
 uv sync --locked
 uv run --locked pytest
 uv run --locked rain --help

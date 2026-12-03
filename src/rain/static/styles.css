@@ -105,13 +105,16 @@ input[type="file"]:focus-visible + .dropzone-prompt .dropzone-browse { outline: 
 .help-box[open] summary span { transform: rotate(45deg); }
 .help-box[open] { padding-bottom: 1rem; }
 .help-box pre { margin-block: .75rem; }
+.help-box p + p { margin-top: .75rem; }
+.stack-form > .help-box { margin-top: 0; }
+.btn-copy:disabled { opacity: .55; cursor: default; }
 .command-block { margin-top: 1.5rem; gap: .65rem; }
 .code-card, .help-box pre { border-radius: .5rem; background: var(--accent); color: var(--home-ink); padding: .9rem 1rem; }
 .code-card { display: grid; gap: .5rem; justify-items: start; }
 pre { white-space: pre-wrap; max-width: 100%; }
 pre code { overflow-wrap: anywhere; }
 .btn-copy { color: var(--secondary); border: 1px solid var(--brand-lilac); background: white; border-radius: 2rem; padding: .35rem .85rem; font-size: .875rem; }
-.btn-copy:hover, .btn-copy.is-copied { color: white; background: var(--secondary); }
+.btn-copy:enabled:hover, .btn-copy.is-copied { color: white; background: var(--secondary); }
 .details-list { display: grid; grid-template-columns: auto 1fr; gap: .6rem 1rem; }
 .details-list dt { font-weight: 600; }
 .details-list dd { min-width: 0; }

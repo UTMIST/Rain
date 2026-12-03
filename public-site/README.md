@@ -1,18 +1,20 @@
 # Public compute guide
 
-**Edit [ACCESS.md](ACCESS.md)** to change the instructions on `compute.utmist.ca`. The build generates `site/index.html`.
+**Edit [ACCESS.md](ACCESS.md)** to change the public guide. The `####` subsection in step two also supplies the key instructions in private registration.
 
 ## Edit and preview
 
 ```sh
 cd public-site
 npm ci
-npm run build
+npm run build:all
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 
 On Windows with the Python launcher, use `py` in place of `python3` for the last command.
 Open <http://localhost:8000>. After an edit, rebuild and refresh. In the Markdown, a `###` heading makes a step under **Get access** or a question under **Access help**.
+
+Commit the regenerated `src/rain/templates/ssh_key_help.html` with guide edits. Vercel builds the public page from Markdown. The Rain package includes the private copy so it can serve the help directly.
 
 ## Deploy in Vercel
 

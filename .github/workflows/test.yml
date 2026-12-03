@@ -14,3 +14,5 @@ jobs:
         with:
           version: 0.12.10
       - run: uv run --locked --python 3.10 pytest
+      - run: npm --prefix public-site ci && npm --prefix public-site run build:all
+      - run: git diff --exit-code -- src/rain/templates/ssh_key_help.html

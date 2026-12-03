@@ -48,3 +48,17 @@ def test_outages_and_mass_changes_do_not_disable_members(accounts):
     person = next(iter(people))
     offboard.reconcile(access, apply=True, approved=person)
     revoke.assert_called_once_with(access, person, people[person])
+
+
+def test_revoke_removes_legacy_accounts_on_the_same_cluster(tmp_path, monkeypatch):
+    monkeypatch.setattr(rain, "REVOKED_DIR", tmp_path)
+    access = Mock(keys_dir=tmp_path, target={"account": "prod", "cluster": "rain"})
+    key = tmp_path / "msty-test.pub"
+    key.write_text("example")
+    command = Mock(side_effect=["", "prod\nstaging\n", "None\n", "", "", ""])
+    monkeypatch.setattr(rain, "run", command)
+    offboard.revoke(access, uuid4(), "msty-test")
+    removed = [args for args, _ in command.call_args_list if "delete" in args]
+    assert [args[-1] for args in removed] == ["Account=prod", "Account=staging"]
+    assert all("Name=msty-test" in args and "Cluster=rain" in args for args in removed)
+    assert not key.exists()

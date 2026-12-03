@@ -55,8 +55,8 @@ disabled while investigating.
    account needs two observations at least five minutes apart. A gateway
    failure suspends changes. Multiple newly inactive accounts require individual
    review. Check `journalctl -u rain-offboard.service`.
-2. Rain expires the Linux login, removes its registered keys and removes its
-   association with the configured Slurm account. It retains the home and job
+2. Rain expires the Linux login, removes its registered keys and removes all its
+   ordinary account associations on the configured Slurm cluster. It retains the home and job
    history. For a reviewed bulk change, run the following as root for each UUID.
 
    ```sh

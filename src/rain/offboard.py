@@ -49,12 +49,18 @@ def revoke(access, person, login):
         except FileNotFoundError:
             pass
         os.fsync(directory)
-    target = rain.SlurmAccount(**access.target)
-    if any(user == login for user, _ in target.associations):
-        rain.run(rain.SACCTMGR, "-i", "delete", "user", "where", f"Name={login}",
-                 f"Cluster={target.cluster}", f"Account={target.account}")
-        remaining = rain.SlurmAccount(**access.target).associations
-        if any(user == login for user, _ in remaining):
+    cluster = access.target["cluster"]
+    query = (rain.SACCTMGR, "-nP", "show", "assoc", "where", f"User={login}",
+             f"Cluster={cluster}", "format=Account%32")
+    accounts = set(rain.run(*query).splitlines())
+    if accounts:
+        admin = rain.run(rain.SACCTMGR, "-nP", "show", "user", "where", f"Name={login}", "format=Admin").strip()
+        if admin.lower() != "none" or not all(rain.LABEL.fullmatch(name) for name in accounts):
+            raise rain.UserConflict("review unexpected Slurm privileges or associations")
+        for account in sorted(accounts):
+            rain.run(rain.SACCTMGR, "-i", "delete", "user", "where", f"Name={login}",
+                     f"Cluster={cluster}", f"Account={account}")
+        if rain.run(*query).strip():
             raise rain.SyncError("Slurm association removal is incomplete")
     print(f"{login}: login expired, keys removed, compute association absent. Review jobs, sessions and machine share.")
 
@@ -87,6 +93,8 @@ def reconcile(access, *, apply=False, approved=None, now=None):
             seen[key] = {"first": first, "last": now}
         save(path, seen)
         new = {p for p in inactive if not (STATE / (str(p) + ".done")).exists()}
+        if approved:
+            new.add(approved)  # An explicit retry also verifies previously completed accounts.
         for person in sorted(new):
             if approved:
                 if person != approved:

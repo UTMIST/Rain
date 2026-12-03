@@ -197,7 +197,7 @@ def test_legacy_installed_rain_triggers_check_exit_10(tmp_path):
     (marker_dir / "001-managed-ssh-keys.done").write_text("migration=001-managed-ssh-keys\n", encoding="utf-8")
 
     install_venv = tmp_path / "install" / "venv"
-    venv.EnvBuilder().create(install_venv)
+    venv.EnvBuilder(symlinks=True).create(install_venv)
     python = install_venv / "bin" / "python"
     site_pkg = Path(subprocess.check_output(
         [python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True

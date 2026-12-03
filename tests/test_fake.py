@@ -53,12 +53,6 @@ def test_fake_portal_end_to_end_prints_code_and_provisions(tmp_path):
         assert "SSH key registered" in done.text
         assert "msty-ghopper" in done.text
 
-        person_id = re.search(r"Person ID:    ([0-9a-f-]+)", buf.getvalue()).group(1)
-        perms = client.post("/api/check-permissions", json={"person_id": person_id, "name": "Grace Hopper"}).json()
-        assert perms["active"] is True
-        assert perms["slurm_username"] == "msty-ghopper"
-        assert perms["ssh_key_configured"] is True
-
     saved = tmp_path / "keys" / "msty-ghopper.pub"
     assert saved.read_text() == PUBLIC_KEY + "\n"
     assert saved.stat().st_mode & 0o777 == 0o644

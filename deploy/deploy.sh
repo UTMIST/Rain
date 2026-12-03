@@ -53,6 +53,10 @@ if [[ $# -gt 0 && "$1" != "--"* ]]; then
   scp "${wheels[0]}" \
       "${SCRIPT_DIR}/rain.service" \
       "${SCRIPT_DIR}/rain-web.service" \
+      "${SCRIPT_DIR}/rain-offboard.service" \
+      "${SCRIPT_DIR}/rain-offboard.timer" \
+      "${SCRIPT_DIR}/rain-registration.socket" \
+      "${SCRIPT_DIR}/rain-registration@.service" \
       "${SCRIPT_DIR}/sync.env.example" \
       "${SCRIPT_DIR}/migrate-managed-ssh-keys.sh" \
       "${SCRIPT_DIR}/prepare-key-store.py" \
@@ -191,6 +195,12 @@ if [[ ! -f "${CONFIG_DIR}/sync.env" ]]; then
 fi
 
 # 6. Install systemd services
+if ! getent passwd rain-web >/dev/null; then
+  useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin rain-web
+fi
+for unit in rain-registration.socket rain-registration@.service rain-offboard.service rain-offboard.timer; do
+  install -m 0644 "${SCRIPT_DIR}/$unit" "/etc/systemd/system/$unit"
+done
 install -m 0644 "${SCRIPT_DIR}/rain.service" /etc/systemd/system/rain.service
 install -m 0644 "${SCRIPT_DIR}/rain-web.service" /etc/systemd/system/rain-web.service
 
@@ -204,6 +214,7 @@ if [[ "$NO_RESTART" -ne 1 ]] && command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload
 
   echo "--> Enabling and restarting services..."
+  systemctl enable --now rain-offboard.timer
   for service in rain.service rain-web.service; do
     if [[ $(systemctl show --property=LoadState --value "${service}") == loaded ]]; then
       systemctl enable "${service}"

@@ -31,7 +31,7 @@ Use **Machines → utmist → Share** to invite recipients. The tailnet access p
 
 ## Check the rollout
 
-- On the host, confirm `tailscale serve status` shows **tailnet only** and `ss -lntp 'sport = :8080'` shows no listener. The socket directory must be root-owned with mode 0700.
+- On the host, confirm `tailscale serve status` shows **tailnet only** and `ss -lntp 'sport = :8080'` shows no listener. The socket directory must be owned by the dedicated rain-web service account with mode 0700.
 - On a personal tailnet that accepted the share, open the public guide and follow **Log in with Misty**. At `https://utmist.tail459b5e.ts.net/api/status`, check for `"ok":true` and the intended environment. Test SSH with the registered key and compare the server fingerprint with the host's.
 - From outside Tailscale, verify the guide loads and private registration is unreachable.
 

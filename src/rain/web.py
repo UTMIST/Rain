@@ -11,8 +11,9 @@ from urllib.request import Request as GatewayRequest, build_opener
 from uuid import UUID
 
 from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, StrictBool, StringConstraints, ValidationError
 import uvicorn
 
@@ -47,7 +48,10 @@ class MistyClient:
         )
         try:
             with self.opener.open(request, timeout=15) as response:
-                return response.read()
+                payload = response.read(65537)
+                if len(payload) > 65536:
+                    raise HTTPException(502, "Invalid response from Misty Gateway.")
+                return payload
         except HTTPError as exc:
             exc.close()
             status = {400: 400, 401: 403, 403: 403, 404: 404, 409: 409, 422: 400, 429: 429}.get(exc.code, 502)
@@ -73,11 +77,6 @@ def client_ip(request):
 
 class EmailRequest(BaseModel):
     email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
-
-
-class PersonRequest(BaseModel):
-    person_id: UUID
-    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
 
 
 class Verification(BaseModel):
@@ -119,14 +118,6 @@ class Status(Cluster):
     error: str | None = None
 
 
-class Permissions(Cluster, Eligibility):
-    ok: Literal[True] = True
-    person_id: UUID
-    slurm_username: str | None
-    ssh_key_configured: bool
-    ssh_key_fingerprint: str | None
-
-
 class Approval(Cluster, Confirmation):
     ok: Literal[True] = True
     status: Literal["approved"] = "approved"
@@ -140,40 +131,93 @@ class Error(BaseModel):
     detail: str
 
 
-def configure_access(person_id, name, key, *, cluster, account, keys_dir, provisioner=None):
-    backend = provisioner or rain
-    try:
-        username = backend.provision_login(person_id, name, cluster, account)
-    except rain.UserConflict as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except rain.SyncError as exc:
-        rain.LOG.error("Could not provision login for %s: %s", person_id, exc)
-        raise HTTPException(503, "Could not provision Slurm access. Request a new code to retry.") from exc
+class Registration:
+    """Perform each gateway and identity check inside the provisioning boundary."""
 
-    try:
-        backend.save_ssh_key(username, key, keys_dir=keys_dir)
-    except (OSError, rain.SyncError) as exc:
-        raise HTTPException(503, "Could not save the SSH public key.") from exc
-    return username
+    def __init__(self, misty, cluster, account, keys_dir, provisioner=None):
+        self.misty = misty
+        self.target = {"cluster": cluster, "account": account}
+        self.keys_dir = keys_dir
+        self.provisioner = provisioner
+
+    def status(self) -> Status:
+        try:
+            issuer = gateway_data(Issuer, self.misty.request("/v1/auth/issuer"))
+            return Status(ok=True, issuer=issuer.issuer, environment=self.misty.environment, **self.target)
+        except HTTPException as exc:
+            return Status(ok=False, error=exc.detail, environment=self.misty.environment, **self.target)
+
+    def request_code(self, data: EmailRequest, address: str) -> Challenge:
+        return gateway_data(Challenge, self.misty.request("/v1/auth/email/start", {
+            "email": data.email.lower(), "client_ip": address,
+        }))
+
+    def eligibility(self, person_id):
+        result = gateway_data(Eligibility, self.misty.request(f"/v1/auth/people/{person_id}/status"))
+        if result.issuer != f"misty:{self.misty.environment}":
+            raise HTTPException(403, "Unexpected eligibility issuer.")
+        return result
+
+    def verify_code(self, data: Verification, address: str) -> Approval:
+        key = fingerprint = None
+        if data.ssh_public_key is not None:
+            valid, error, key, fingerprint = rain.validate_ssh_public_key(data.ssh_public_key)
+            if not valid:
+                raise HTTPException(400, error)
+        person = gateway_data(Confirmation, self.misty.request("/v1/auth/email/confirm", {
+            "challenge_id": str(data.challenge_id), "code": data.code, "client_ip": address,
+        }))
+        if person.issuer != f"misty:{self.misty.environment}":
+            raise HTTPException(403, "Unexpected authentication issuer.")
+        if not self.eligibility(person.person_id).active:
+            raise HTTPException(403, "Misty account is not currently active.")
+        if key:
+            try:
+                backend = self.provisioner or rain
+                username = backend.register_key(person.person_id, data.name, key=key, keys_dir=self.keys_dir, **self.target)
+            except rain.UserConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except (OSError, rain.SyncError) as exc:
+                rain.LOG.error("Could not provision access for %s: %s", person.person_id, exc)
+                raise HTTPException(503, "Could not provision Slurm access. Request a new code to retry.") from exc
+        else:
+            backend = self.provisioner or rain
+            username = backend.provisioned_username(person.person_id, name=data.name)
+        return Approval(
+            **person.model_dump(), **self.target, slurm_username=username,
+            slurm_associated=bool(key), ssh_key_configured=bool(key), ssh_key_fingerprint=fingerprint,
+        )
 
 
 def create_app(
-    misty: MistyClient,
+    misty: MistyClient | None = None,
     *,
     cluster=DEFAULT_CLUSTER,
     account=DEFAULT_ACCOUNT,
     keys_dir=rain.DEFAULT_KEYS_DIR,
     ssh_host=DEFAULT_SSH_HOST,
     provisioner=None,
+    access=None,
+    maintenance_file=Path("/etc/rain-maintenance"),
 ):
     app = FastAPI(title="Rain access portal", docs_url=None, redoc_url=None)
     api = APIRouter(responses={code: {"model": Error} for code in (400, 403, 404, 409, 429, 502, 503)})
-    target = {"cluster": cluster, "account": account}
-    backend = provisioner or rain
+    if access is None:
+        if misty is None:
+            raise ValueError("A registration backend is required")
+        access = Registration(misty, cluster, account, keys_dir, provisioner)
 
     @app.middleware("http")
     async def no_cache(request, call_next):
-        response = await call_next(request)
+        path = request.url.path
+        if maintenance_file.exists() and path in {"/", "/index.html", "/request-code", "/verify-code",
+                                                   "/api/status", "/api/request-code", "/api/verify-code"}:
+            if path.startswith("/api/"):
+                response = JSONResponse({"detail": "Compute is under maintenance."}, status_code=503)
+            else:
+                response = portal.templates.TemplateResponse(request, "maintenance.html", {}, status_code=503)
+        else:
+            response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -183,58 +227,15 @@ def create_app(
 
     @api.get("/api/status", response_model_exclude_none=True)
     def status() -> Status:
-        try:
-            issuer = gateway_data(Issuer, misty.request("/v1/auth/issuer"))
-            return Status(ok=True, issuer=issuer.issuer, environment=misty.environment, **target)
-        except HTTPException as exc:
-            return Status(ok=False, error=exc.detail, environment=misty.environment, **target)
+        return access.status()
 
     @api.post("/api/request-code")
     def request_code(data: EmailRequest, request: Request) -> Challenge:
-        return gateway_data(Challenge, misty.request("/v1/auth/email/start", {
-            "email": data.email.lower(), "client_ip": client_ip(request),
-        }))
-
-    def eligibility(person_id):
-        return gateway_data(Eligibility, misty.request(f"/v1/auth/people/{person_id}/status"))
+        return access.request_code(data, client_ip(request))
 
     @api.post("/api/verify-code")
     def verify_code(data: Verification, request: Request) -> Approval:
-        key = fingerprint = None
-        if data.ssh_public_key is not None:
-            valid, error, key, fingerprint = rain.validate_ssh_public_key(data.ssh_public_key)
-            if not valid:
-                raise HTTPException(400, error)
-        person = gateway_data(Confirmation, misty.request("/v1/auth/email/confirm", {
-            "challenge_id": str(data.challenge_id), "code": data.code, "client_ip": client_ip(request),
-        }))
-        if person.issuer != f"misty:{misty.environment}":
-            raise HTTPException(403, "Unexpected authentication issuer.")
-        if not eligibility(person.person_id).active:
-            raise HTTPException(403, "Misty account is not currently active.")
-        if key:
-            username = configure_access(
-                person.person_id, data.name, key, keys_dir=keys_dir, provisioner=provisioner, **target
-            )
-        else:
-            username = backend.username(person.person_id, name=data.name)
-        return Approval(
-            **person.model_dump(), **target, slurm_username=username,
-            slurm_associated=bool(key), ssh_key_configured=bool(key), ssh_key_fingerprint=fingerprint,
-        )
-
-    @api.post("/api/check-permissions")
-    def check_permissions(data: PersonRequest) -> Permissions:
-        person = eligibility(data.person_id)
-        username = backend.username(data.person_id, name=data.name) if person.active else None
-        try:
-            key = backend.get_ssh_key_info(username, keys_dir=keys_dir) if username else None
-        except (OSError, rain.SyncError) as exc:
-            raise HTTPException(503, "Could not read the managed SSH key store.") from exc
-        return Permissions(
-            **person.model_dump(), **target, person_id=data.person_id, slurm_username=username,
-            ssh_key_configured=key is not None, ssh_key_fingerprint=key["fingerprint"] if key else None,
-        )
+        return access.verify_code(data, client_ip(request))
 
     app.include_router(api)
     app.mount("/static", StaticFiles(directory=str(portal.STATIC_DIR)), name="static")
@@ -291,8 +292,8 @@ def create_app(
                 )
 
         try:
-            result = verify_code(
-                Verification(challenge_id=challenge, code=code, name=name, ssh_public_key=key_text),
+            result = await run_in_threadpool(
+                verify_code, Verification(challenge_id=challenge, code=code, name=name, ssh_public_key=key_text),
                 request,
             )
         except ValidationError:
@@ -321,28 +322,11 @@ def create_app(
     return app
 
 
-def load_env_file():
-    for path in (".env", "sync.env", "/etc/misty-slurm-sync/sync.env"):
-        try:
-            lines = Path(path).read_text().splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            key, sep, value = line.partition("=")
-            key = key.strip()
-            if sep and key and not key.startswith("#"):
-                os.environ.setdefault(key, value.strip().strip("'\""))
-        break
-
-
 def main(args=None):
-    load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default=None)
     parser.add_argument("--uds", help="Serve on a Unix socket in a proxy-only directory")
     parser.add_argument("--port", type=int, default=int(os.getenv("RAIN_WEB_PORT", os.getenv("PORT", "8080"))))
-    parser.add_argument("--gateway-url", default=os.getenv("MISTY_GATEWAY_URL", DEFAULT_GATEWAY_URL))
-    parser.add_argument("--api-key", default=os.getenv("MISTY_GATEWAY_API_KEY", ""))
     parser.add_argument("--environment", default=os.getenv("MISTY_ENVIRONMENT", DEFAULT_ENVIRONMENT))
     parser.add_argument("--cluster", default=os.getenv("SLURM_CLUSTER", DEFAULT_CLUSTER))
     parser.add_argument("--account", default=os.getenv("SLURM_ACCOUNT", DEFAULT_ACCOUNT))
@@ -356,6 +340,7 @@ def main(args=None):
     )
     options = parser.parse_args(args)
 
+    access = None
     if options.fake:
         from rain.fake import FakeCluster, FakeMistyClient
 
@@ -381,7 +366,10 @@ def main(args=None):
     else:
         host = options.host or os.getenv("RAIN_WEB_HOST", os.getenv("HOST", "127.0.0.1"))
         keys_dir = options.keys_dir or os.getenv("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR)
-        misty = MistyClient(options.gateway_url, options.api_key, options.environment)
+        from rain.broker import BrokerClient
+
+        access = BrokerClient()
+        misty = None
         provisioner = None
 
     app = create_app(
@@ -391,6 +379,7 @@ def main(args=None):
         keys_dir=keys_dir,
         ssh_host=options.ssh_host,
         provisioner=provisioner,
+        access=access,
     )
     if options.uds:
         # Only the reverse proxy can traverse the socket's runtime directory.

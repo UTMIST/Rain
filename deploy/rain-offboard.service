@@ -1,0 +1,18 @@
+[Unit]
+Description=Recheck managed Rain logins against Misty eligibility
+After=network-online.target slurmdbd.service
+ConditionPathExists=!/var/lib/rain/maintenance
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/misty-slurm-sync/sync.env
+ExecStart=/usr/local/lib/misty-slurm-sync/venv/bin/rain-offboard --apply
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc /var/lib/rain
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

@@ -102,15 +102,15 @@ def test_main_fake_cli_option(tmp_path):
         assert client.get("/api/status").json()["ok"] is True
 
 
-def test_endpoint_registration_shows_compute_ssh_host(tmp_path, monkeypatch, capsys):
+def test_shared_portal_uses_private_socket_and_shared_ssh_host(tmp_path, capsys):
     unit = ConfigParser(strict=False, interpolation=None)
-    unit.read(Path(__file__).resolve().parents[1] / "deploy/edge/portal-proxy.conf")
-    name, value = unit["Service"]["Environment"].split("=", 1)
-    monkeypatch.setenv(name, value)
+    unit.read(Path(__file__).resolve().parents[1] / "deploy/edge/shared-portal.conf")
     args = unit["Service"]["ExecStart"].split()[1:]
     with patch("rain.web.uvicorn.run") as run_server:
         main([*args, "--fake", "--keys-dir", str(tmp_path / "keys")])
 
+    assert run_server.call_args.kwargs == {"uds": "/run/rain-web/portal.sock", "forwarded_allow_ips": "*"}
+    assert unit["Service"]["RuntimeDirectoryMode"] == "0700"
     with TestClient(run_server.call_args.args[0]) as client:
         step = client.post("/request-code", data={"email": "student@example.org"})
         done = client.post("/verify-code", data={
@@ -121,5 +121,6 @@ def test_endpoint_registration_shows_compute_ssh_host(tmp_path, monkeypatch, cap
         })
 
     assert done.status_code == 200
-    assert "ssh -i ~/.ssh/id_ed25519 msty-ghopper@compute.utmist.ca" in done.text
-    assert "HostName compute.utmist.ca" in done.text
+    assert "ssh -i ~/.ssh/id_ed25519 msty-ghopper@utmist.tail459b5e.ts.net" in done.text
+    assert "HostName utmist.tail459b5e.ts.net" in done.text
+    assert "ssh msty-ghopper@compute.utmist.ca" in done.text

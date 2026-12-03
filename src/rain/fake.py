@@ -149,6 +149,8 @@ class FakeCluster:
             return self.person_logins[person_id]
         return rain.username(person_id, name=name)
 
+    provisioned_username = username
+
     def provision_login(self, person_id: UUID, name: str, cluster: str, account: str) -> str:
         if name.strip().lower() == "conflict":
             raise rain.UserConflict("Simulated Linux/Slurm user conflict for testing.")
@@ -167,6 +169,11 @@ class FakeCluster:
             self._emit(f"[FAKE SYSTEM] useradd -m -s /bin/bash -c 'misty-staging={person_id}' {login}")
         if is_new_assoc:
             self._emit(f"[FAKE SLURM]  sacctmgr -i add user {login} Cluster={cluster} Account={account}")
+        return login
+
+    def register_key(self, person, name, cluster, account, key, keys_dir):
+        login = self.provision_login(person, name, cluster, account)
+        self.save_ssh_key(login, key, keys_dir)
         return login
 
     def save_ssh_key(self, username: str, key_line: str, keys_dir: str | Path | None = None) -> Path:

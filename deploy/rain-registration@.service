@@ -1,0 +1,23 @@
+[Unit]
+Description=Verify one Misty registration
+ConditionPathExists=!/var/lib/rain/maintenance
+
+[Service]
+ExecStart=/usr/local/lib/misty-slurm-sync/venv/bin/rain-registration
+EnvironmentFile=/etc/misty-slurm-sync/sync.env
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=100
+MemoryMax=192M
+TasksMax=12
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc /home /var/lib/rain
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

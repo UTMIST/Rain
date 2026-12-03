@@ -50,7 +50,23 @@ disabled while investigating.
 
 ## Offboard a member
 
-Disable Misty eligibility to stop registration, remove the member's tailnet
-access, and remove their managed public-key file. Roster sync only provisions
-active people. It does not revoke existing keys, sessions or Slurm jobs. Handle
-active sessions and jobs according to the team's offboarding policy.
+1. Disable the member in Misty. Rain checks existing Linux accounts by their
+   Misty UUID every five minutes using the configured gateway. One inactive
+   account needs two observations at least five minutes apart. A gateway
+   failure suspends changes. Multiple newly inactive accounts require individual
+   review. Check `journalctl -u rain-offboard.service`.
+2. Rain expires the Linux login, removes its registered keys and removes its
+   association with the configured Slurm account. It retains the home and job
+   history. For a reviewed bulk change, run the following as root for each UUID.
+
+   ```sh
+   systemd-run --wait --pipe --collect -p EnvironmentFile=/etc/misty-slurm-sync/sync.env /usr/local/lib/misty-slurm-sync/venv/bin/rain-offboard --apply --confirm-person UUID
+   ```
+
+3. In Tailscale, open **Machines → utmist → Share** and revoke the recipient's
+   share. Check `squeue -u LOGIN` and `loginctl user-status LOGIN`. For
+   immediate offboarding, cancel that user's jobs and terminate their sessions
+   after confirming the login. Record the share, job and session decisions.
+4. To readmit a reviewed, active identity, remove only that UUID's files in
+   `/var/lib/rain/revoked/` and `/var/lib/rain/offboarding/UUID.done`, then run
+   `chage -E -1 LOGIN`. Reinvite the member and have them register a fresh key.

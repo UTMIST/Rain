@@ -1,0 +1,113 @@
+"""Reconcile already-provisioned accounts against authenticated Misty status."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import pwd
+import sys
+import tempfile
+import time
+from uuid import UUID
+
+from fastapi import HTTPException
+
+import rain
+from rain.broker import configured_registration
+
+STATE = Path("/var/lib/rain/offboarding")
+CONFIRM_SECONDS = 300
+
+
+def managed_logins():
+    logins = {}
+    for entry in pwd.getpwall():
+        if not entry.pw_name.startswith("msty-") or not entry.pw_gecos.startswith("misty-staging="):
+            continue
+        person = UUID(entry.pw_gecos.removeprefix("misty-staging="))
+        if person in logins or not rain.local_user_exists(entry.pw_name, person):
+            raise rain.UserConflict("ambiguous managed identity")
+        logins[person] = entry.pw_name
+    return logins
+
+
+def save(path, data):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
+        json.dump(data, file)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(file.name, path)
+
+
+def revoke(access, person, login):
+    # Keep this durable guard through partial failures and subsequent roster syncs.
+    (rain.REVOKED_DIR / str(person)).touch(mode=0o600)
+    rain.run("/usr/sbin/usermod", "--expiredate", "1970-01-02", "--", login)
+    with rain.key_directory(access.keys_dir) as directory:
+        try:
+            os.unlink(f"{login}.pub", dir_fd=directory)
+        except FileNotFoundError:
+            pass
+        os.fsync(directory)
+    target = rain.SlurmAccount(**access.target)
+    if any(user == login for user, _ in target.associations):
+        rain.run(rain.SACCTMGR, "-i", "delete", "user", "where", f"Name={login}",
+                 f"Cluster={target.cluster}", f"Account={target.account}")
+        remaining = rain.SlurmAccount(**access.target).associations
+        if any(user == login for user, _ in remaining):
+            raise rain.SyncError("Slurm association removal is incomplete")
+    print(f"{login}: login expired, keys removed, compute association absent. Review jobs, sessions and machine share.")
+
+
+def reconcile(access, *, apply=False, approved=None, now=None):
+    now = int(time.time()) if now is None else now
+    with rain.provisioning_lock():
+        logins = managed_logins()
+        if approved and approved not in logins:
+            raise rain.SyncError("Misty UUID has no managed local account")
+        # Finish all lookups before acting. A missing person, missing issuer,
+        # non-boolean result or unavailable gateway must never mean inactive.
+        inactive = {person for person in logins if not access.eligibility(person).active}
+        if approved and approved not in inactive:
+            raise rain.SyncError("Misty still considers this account active")
+        print(f"{len(logins)} managed accounts, {len(inactive)} confirmed inactive")
+        if not apply:
+            for person in sorted(inactive):
+                print(person, logins[person])
+            return
+        STATE.mkdir(mode=0o700, exist_ok=True)
+        rain.REVOKED_DIR.mkdir(mode=0o700, exist_ok=True)
+        path = STATE / "observations.json"
+        old = json.loads(path.read_text()) if path.exists() else {}
+        seen = {}
+        for person in inactive:
+            key = str(person)
+            previous = old.get(key, {})
+            first = previous["first"] if previous and 0 <= now - previous["last"] <= 3600 else now
+            seen[key] = {"first": first, "last": now}
+        save(path, seen)
+        new = {p for p in inactive if not (STATE / (str(p) + ".done")).exists()}
+        for person in sorted(new):
+            if approved:
+                if person != approved:
+                    continue
+            elif len(new) > 1 or now - seen[str(person)]["first"] < CONFIRM_SECONDS:
+                print(f"{logins[person]}: pending second observation or individual bulk approval")
+                continue
+            revoke(access, person, logins[person])
+            (STATE / (str(person) + ".done")).touch(mode=0o600)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="apply confirmed offboarding")
+    parser.add_argument("--confirm-person", type=UUID, help="approve one verified inactive identity")
+    args = parser.parse_args()
+    if args.confirm_person and not args.apply:
+        parser.error("--confirm-person requires --apply")
+    try:
+        reconcile(configured_registration(), apply=args.apply, approved=args.confirm_person)
+    except (rain.SyncError, OSError, ValueError, HTTPException) as exc:
+        print(f"Offboarding incomplete: {exc}", file=sys.stderr)
+        return 1
+    return 0

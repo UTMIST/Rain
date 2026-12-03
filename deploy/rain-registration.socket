@@ -1,0 +1,13 @@
+[Unit]
+Description=Local socket for verified Rain registration
+
+[Socket]
+ListenStream=/run/rain-registration.sock
+SocketMode=0660
+SocketGroup=rain-web
+Accept=yes
+MaxConnections=12
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

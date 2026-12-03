@@ -1,0 +1,10 @@
+[Unit]
+Description=Recheck Rain access every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+Unit=rain-offboard.service
+
+[Install]
+WantedBy=timers.target

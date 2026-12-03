@@ -375,6 +375,7 @@ def run(*args):
 
 
 SACCTMGR = "/usr/bin/sacctmgr"
+REVOKED_DIR = Path("/var/lib/rain/revoked")
 PROVISION_LOCK = "/var/lib/rain/provision.lock"
 
 
@@ -473,6 +474,8 @@ class SlurmAccount:
         )
 
     def provision(self, person, name=None, *, dry_run=False):
+        if (REVOKED_DIR / str(UUID(str(person)))).exists():
+            raise UserConflict("access was revoked; contact a compute administrator")
         login = provisioned_username(person, name)
         if not LABEL.fullmatch(login):
             raise UserConflict("invalid Linux username for this Misty identity")
@@ -496,6 +499,13 @@ class SlurmAccount:
 def provision_login(person, name, cluster, account):
     with provisioning_lock():
         login, _ = SlurmAccount(cluster, account).provision(person, name)
+        return login
+
+
+def register_key(person, name, cluster, account, key, keys_dir):
+    with provisioning_lock():
+        login, _ = SlurmAccount(cluster, account).provision(person, name)
+        save_ssh_key(login, key, keys_dir=keys_dir)
         return login
 
 

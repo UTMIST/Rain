@@ -138,11 +138,9 @@ def test_api_status_and_read_only_permissions(client, gateway):
         "ok": True, "environment": "staging", "issuer": "misty:staging",
         "cluster": "rain", "account": "misty-staging",
     }
-    params = {"person_id": str(PERSON_ID)}
-    assert client.post("/api/check-permissions", json=params).json()["active"] is True
-    gateway.active = False
-    denied = client.post("/api/check-permissions", json=params).json()
-    assert denied["active"] is False and denied["slurm_username"] is None
+    gateway.request.reset_mock()
+    assert client.post("/api/check-permissions", json={"person_id": str(PERSON_ID)}).status_code == 404
+    gateway.request.assert_not_called()
 
 
 def test_api_verifies_without_registering_a_key(client, slurm_commands):

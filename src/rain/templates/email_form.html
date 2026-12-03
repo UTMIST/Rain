@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block subtitle %}Use your Misty email to register an SSH key for UTMIST compute.{% endblock %}
+{% block subtitle %}Have this computer’s SSH public key ready. On the next screen, you’ll submit it with the code we email you.{% endblock %}
 
 {% block content %}
 <form method="post" action="/request-code" class="stack-form">
@@ -18,9 +18,10 @@
     >
     <p class="field-hint" id="email-hint">We’ll send a 6-digit verification code to this address.</p>
   </div>
+  {% include "ssh_key_help.html" %}
   <div class="actions">
     <button type="submit" class="btn-primary">Send verification code<span class="arrow"><img src="/static/brand/cta-arrow.svg" alt="" width="18" height="18"></span></button>
   </div>
 </form>
-{% include "ssh_key_help.html" %}
+<p class="returning-link"><a href="https://compute.utmist.ca/#ssh">Already registered on this computer? Connect with SSH</a></p>
 {% endblock %}

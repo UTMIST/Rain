@@ -62,7 +62,8 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert "HostName utmist.tail459b5e.ts.net" in done.text
     assert f"User {username}" in done.text
     assert 'IdentityFile <span id="config-identity">"~/.ssh/YOUR_PRIVATE_KEY"' in done.text
-    assert "ssh-keygen -t ed25519" in done.text
+    assert "ssh-keygen -t ed25519" not in done.text
+    assert 'data-needs-identity' in done.text
     assert "IdentitiesOnly yes" in done.text
     assert "sbatch" not in done.text
     slurm_commands.assert_called_with(

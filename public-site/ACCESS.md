@@ -4,7 +4,7 @@ Accept a share of the compute machine, verify your Misty email, and log in with 
 
 ## Get access
 
-Already registered on this laptop? Connect Tailscale and go to step 3.
+Use these steps the first time you connect from a computer.
 
 ### 1. Accept the machine share
 
@@ -12,7 +12,7 @@ Already registered on this laptop? Connect Tailscale and go to step 3.
 
 ### 2. Log in with Misty and register your key
 
-[Log in with Misty](https://utmist.tail459b5e.ts.net/) while Tailscale is connected. Enter your Misty email, then submit the emailed code and your SSH **public** key. Save the `msty-…` username Rain shows you.
+Have this computer’s SSH **public** key (the `.pub` file) ready. With Tailscale connected, [log in with Misty](https://utmist.tail459b5e.ts.net/). Enter your email, then submit the emailed code and the public key together.
 
 #### Find or create an SSH key
 
@@ -40,9 +40,17 @@ cat "$HOME/.ssh/utmist_compute.pub"
 
 ### 3. Connect with SSH
 
-On the confirmation page, enter the **private key filename** you saved, or its full path if it lives outside `.ssh`. Copy the direct SSH command for an immediate login.
+**For your first login**, save the `msty-…` username on the confirmation page. Check the **private** key filename, then copy and run the SSH command in PowerShell or Terminal. On first connection, confirm the server fingerprint with the compute team.
 
-For the `compute.utmist.ca` shortcut, copy the SSH config from that page, or fill in the example below. Add it near the top of `~/.ssh/config`. On Windows, run `notepad "$HOME\.ssh\config"` in PowerShell and save as `config` with no `.txt` extension.
+**Already registered?** Connect Tailscale and run your saved SSH command. If you saved the shortcut, run the command below.
+
+```sh
+ssh compute.utmist.ca
+```
+
+#### Set up the compute.utmist.ca shortcut
+
+Copy the config from the confirmation page, or fill in the example below. Add it near the top of `~/.ssh/config`. On Windows, run `notepad "$HOME\.ssh\config"` in PowerShell and save as `config` with no `.txt` extension.
 
 ```sshconfig
 Host compute.utmist.ca
@@ -52,15 +60,13 @@ Host compute.utmist.ca
     IdentitiesOnly yes
 ```
 
-Use your `msty-…` username for `YOUR_LOGIN` and your private filename for `YOUR_PRIVATE_KEY`. Keep Tailscale connected and run the command below.
-
-```sh
-ssh compute.utmist.ca
-```
-
-On first connection, confirm the server fingerprint with the compute team. Run `whoami` to check your login. Use [Slurm](https://slurm.schedmd.com/quickstart.html) to submit jobs and `exit` to disconnect.
+Use your `msty-…` username for `YOUR_LOGIN` and your private filename for `YOUR_PRIVATE_KEY`.
 
 ## Access help
+
+### What can I do once I’m logged in?
+
+Run `whoami` to check your compute username. Use [Slurm](https://slurm.schedmd.com/quickstart.html) to submit jobs and `exit` to disconnect.
 
 ### Where can I find my compute username again?
 

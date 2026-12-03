@@ -23,8 +23,10 @@ function render(tokens) {
   return markdown.renderer.render(tokens, markdown.options, {});
 }
 
-function introduction(tokens) {
-  const firstHeading = tokens.findIndex(token => token.type === "heading_open" && token.level === 0);
+function introduction(tokens, heading) {
+  const firstHeading = tokens.findIndex(token =>
+    token.type === "heading_open" && token.level === 0 && (!heading || token.tag === heading)
+  );
   return render(firstHeading < 0 ? tokens : tokens.slice(0, firstHeading));
 }
 
@@ -45,16 +47,17 @@ const keyHelp = registration && sections(registration.body, "h4");
 if (keyHelp?.length !== 1) {
   throw new Error("Step two in ACCESS.md needs one #### subsection for SSH key help.");
 }
-const [{ title: keyTitle, body: keyBody }] = keyHelp;
-const keyDetails = `<details class="help-box"><summary>${keyTitle}<span aria-hidden="true">+</span></summary><div>${render(keyBody)}</div></details>`;
+function disclosure(section) {
+  return `<details class="help-box"><summary>${section.title}<span aria-hidden="true">+</span></summary><div>${render(section.body)}</div></details>`;
+}
 const values = {
   title: pages[0].title,
   intro: introduction(pages[0].body),
   setupTitle: setup.title,
   setupIntro: introduction(setup.body),
-  steps: steps.map(step => {
-    const body = step === registration ? introduction(step.body) + keyDetails : render(step.body);
-    return `<li class="step-card"><h3>${step.title}</h3>${body}</li>`;
+  steps: steps.map((step, index) => {
+    const body = introduction(step.body, "h4") + sections(step.body, "h4").map(disclosure).join("\n");
+    return `<li class="step-card"${index === 2 ? ' id="ssh"' : ""}><h3>${step.title}</h3>${body}</li>`;
   }).join("\n"),
   helpTitle: help.title,
   helpIntro: introduction(help.body),
@@ -70,5 +73,5 @@ const html = template.replace(/{{(\w+)}}/g, (_, name) => {
 await writeFile(new URL("./site/index.html", import.meta.url), html);
 if (process.argv.includes("--portal")) {
   const partial = new URL("../src/rain/templates/ssh_key_help.html", import.meta.url);
-  await writeFile(partial, `{# Generated from public-site/ACCESS.md by npm run build:all. #}\n${keyDetails}\n`);
+  await writeFile(partial, `{# Generated from public-site/ACCESS.md by npm run build:all. #}\n${disclosure(keyHelp[0])}\n`);
 }

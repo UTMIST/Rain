@@ -179,13 +179,13 @@
     var feedback = document.getElementById("identity-feedback");
     var commandPath = document.getElementById("command-identity");
     var configPath = document.getElementById("config-identity");
-    var copyButtons = document.querySelectorAll('[data-copy-target="cmd-ssh"], [data-copy-target="ssh-config-snippet"]');
+    var snippets = document.querySelectorAll("[data-needs-identity]");
 
     function update() {
       var path = input.value.replace(/\\/g, "/").replace(/^(?:\$HOME|\$env:USERPROFILE|%USERPROFILE%)\//i, "~/");
       var error = "";
       if (!path.trim()) {
-        error = "Enter your key’s filename to enable copying.";
+        error = "Enter your key’s filename to see your SSH command.";
       } else if (path.endsWith(".pub")) {
         error = "Enter the matching private filename without .pub.";
       } else if (!/^(?:~\/|\/|[A-Za-z]:\/)?[\p{L}\p{M}\p{N} .,_@+'()/-]+$/u.test(path) ||
@@ -202,7 +202,7 @@
       configPath.textContent = '"' + path + '"';
       input.setAttribute("aria-invalid", String(Boolean(error && input.value)));
       feedback.textContent = error;
-      copyButtons.forEach(button => { button.disabled = Boolean(error); });
+      snippets.forEach(section => { section.hidden = Boolean(error); });
     }
 
     document.getElementById("identity-editor").hidden = false;

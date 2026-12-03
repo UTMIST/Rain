@@ -65,17 +65,15 @@ code { font-family: ui-monospace, monospace; font-size: .92em; overflow-wrap: an
 .panel h3 { font-size: 1.22rem; letter-spacing: -.025em; line-height: 1.35; color: var(--home-ink); }
 .panel h2 + p, .panel details + p { margin-top: .8rem; }
 .stack-form, .command-block { display: grid; gap: 1.25rem; }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .field { min-width: 0; display: grid; align-content: start; gap: .45rem; }
 .field-header, .dropzone-status, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
 .field-header, .dropzone-status { justify-content: space-between; }
 .field label { font-weight: 600; }
-.label-optional, .field-hint, .field-badge { font-size: .875rem; color: var(--muted-foreground); }
-.label-optional { font-weight: 400; }
+.field-hint, .field-badge { font-size: .875rem; color: var(--muted-foreground); }
 .field-badge { color: var(--home-ink); }
 input:not([type="file"], [type="hidden"]), textarea { width: 100%; min-width: 0; padding: .7rem .85rem; border: 1px solid #77758e; border-radius: .5rem; background: white; color: var(--foreground); }
 input::placeholder, textarea::placeholder { color: #696674; }
-.code-input { letter-spacing: .16em; }
+.code-input { letter-spacing: .16em; max-width: 12rem; }
 textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: .9rem; }
 
 .btn-primary { display: inline-flex; gap: .75rem; align-items: center; justify-content: space-between; padding: .35rem .35rem .35rem 1.2rem; min-height: 3rem; border: 1px solid var(--secondary); border-radius: 999px; background: var(--secondary); color: white; font-weight: 600; }
@@ -106,9 +104,10 @@ input[type="file"]:focus-visible + .dropzone-prompt .dropzone-browse { outline: 
 .help-box[open] { padding-bottom: 1rem; }
 .help-box pre { margin-block: .75rem; }
 .help-box p + p { margin-top: .75rem; }
-.stack-form > .help-box { margin-top: 0; }
-.btn-copy:disabled { opacity: .55; cursor: default; }
+.stack-form .help-box { margin-top: 0; }
+.returning-link { margin-top: 1.25rem; }
 .command-block { margin-top: 1.5rem; gap: .65rem; }
+.shortcut-setup, .command-block > [data-needs-identity] { display: grid; gap: .65rem; }
 .code-card, .help-box pre { border-radius: .5rem; background: var(--accent); color: var(--home-ink); padding: .9rem 1rem; }
 .code-card { display: grid; gap: .5rem; justify-items: start; }
 pre { white-space: pre-wrap; max-width: 100%; }
@@ -132,7 +131,6 @@ pre code { overflow-wrap: anywhere; }
 }
 @media (max-width: 32rem) {
   textarea { font-size: 1rem; }
-  .field-row { grid-template-columns: minmax(0, 1fr); }
   .details-list { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
   .details-list dd + dt { margin-top: .5rem; }
 }

@@ -21,8 +21,8 @@ Use **UTMIST Infrastructure / compute**, the existing project that served the Mi
 1. Save the current production deployment URL for rollback.
 2. Under **Build and Deployment**, set root to `public-site` and preset to **Other**. Clear the old Mist overrides, then connect **UTMIST/Rain** under **Settings → Git**. [vercel.json](vercel.json) installs, builds, and publishes `site`.
 3. Preview the PR branch. Check the guide, SSH examples and FAQ. Public registration paths (`/verify-code` and `/api/request-code`) should return 404. Check for an old service worker on this shared origin.
-4. After the [private endpoint checks](../deploy/edge/README.md#verify-the-switch) pass and the guide reaches `main`, deploy `main`. Off Tailscale, open the guide. On Tailscale, register and SSH.
-5. [Update Rain on the host](../deploy/edge/install.md) for the guide link on the private portal.
+4. From a device that accepted the machine share, [verify private registration](../deploy/edge/sharing.md) and the SSH config in ACCESS.md. Once the guide reaches `main`, deploy `main`. Open the public page off Tailscale, then connect and follow **Log in with Misty** from that same page.
+5. Keep public DNS on Vercel. Recipients stay on their own tailnets.
 
 **Rollback:** Restore the saved deployment from **Deployments** using Instant Rollback when available.
 

@@ -1,38 +1,49 @@
 # Connect to **UTMIST compute**
 
-Join UTMIST’s network, register your laptop, then log in with SSH.
+Accept a share of the compute machine, verify your Misty email, and log in with SSH.
 
 ## Get access
 
-Keep [this guide on GitHub](https://github.com/UTMIST/Rain/blob/main/public-site/ACCESS.md) open while you register.
+Already registered on this laptop? Connect Tailscale and go to step 3.
 
-### 1. Join Tailscale
+### 1. Accept the machine share
 
-[Install Tailscale](https://tailscale.com/download). Ask the compute team on [UTMIST Discord](https://discord.com/invite/88mSPw8) for an invite. Accept it and connect to UTMIST.
+[Install Tailscale](https://tailscale.com/download) and sign in with your own account. Ask the compute team on [UTMIST Discord](https://discord.com/invite/88mSPw8) to share the `utmist` machine with you. Accept the share link in your browser. Keep Tailscale connected to the account that accepted it.
 
-### 2. Register your SSH key
+### 2. Log in with Misty and register your key
 
-On Windows, open **PowerShell** from Start. On macOS or Linux, open **Terminal**. If you need a key, run `ssh-keygen -t ed25519`. Press Enter for the default filename. If asked to overwrite an existing key, answer **no**.
+[Log in with Misty](https://utmist.tail459b5e.ts.net/) to open private registration. Enter your Misty email and check your inbox for the verification code.
 
-If you chose a different filename, use its `.pub` file below.
+On Windows, open **PowerShell**. On macOS or Linux, open **Terminal**. If you need an SSH key, run `ssh-keygen -t ed25519`. Press Enter for the default filename. If asked to overwrite a key, answer **no**.
 
-**Windows PowerShell** — Copy the public key to your clipboard.
+Copy your **public** key. Use your own filename if different.
+
+**Windows PowerShell**
 
 ```powershell
 Get-Content "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard
 ```
 
-**macOS or Linux** — Print the public key, then copy the entire line.
+**macOS or Linux** — Copy the entire line this prints.
 
 ```sh
 cat ~/.ssh/id_ed25519.pub
 ```
 
-Open [compute.utmist.ca](https://compute.utmist.ca/), verify your Misty email, and paste the key. Save the username Rain shows you.
+Submit the code and public key in the portal. Save the `msty-…` username Rain gives you.
 
-### 3. Log in
+### 3. Connect with SSH
 
-Keep Tailscale connected. Replace `YOUR_LOGIN` with your Rain username.
+Once per laptop, add the following entry near the top of your SSH config. On macOS or Linux, edit `~/.ssh/config`. On Windows, run `notepad "$HOME\.ssh\config"` in PowerShell. Save the file as `config` with no `.txt` extension. Keep any existing entries for other machines.
+
+```sshconfig
+Host compute.utmist.ca
+    HostName utmist.tail459b5e.ts.net
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes
+```
+
+If you registered a different key, change `IdentityFile` to the path of its **private** key. Keep Tailscale connected. Replace `YOUR_LOGIN` with your Rain username.
 
 ```sh
 ssh YOUR_LOGIN@compute.utmist.ca
@@ -42,36 +53,20 @@ On first connection, confirm the server fingerprint with the compute team. Run `
 
 ## Access help
 
-### Windows says `ssh` or `ssh-keygen` is not recognized
+### The registration page won't open
 
-Search **Start** for **Optional features** and add **OpenSSH Client**. Reopen PowerShell and run `ssh -V`. Once it prints a version, continue with step 2. [Microsoft’s OpenSSH installation guide](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)
+Check that Tailscale is connected and lists the shared machine `utmist`. If it is missing, open the share invitation with the same account you use in the app. If it is listed, enable **Use Tailscale DNS** and open [private registration](https://utmist.tail459b5e.ts.net/) again.
 
-### SSH asks for a password or refuses my key
+### SSH asks for a password or uses the wrong key
 
-In PowerShell or Terminal, use `-i` to select your **private key**. Adjust the filename if needed. The `.pub` file goes in the portal.
+You can connect directly to the shared machine without an SSH config. Set the filename below to your **private** key and use your Rain username. The `.pub` file goes in the registration portal.
 
 ```text
-ssh -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" YOUR_LOGIN@compute.utmist.ca
+ssh -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" YOUR_LOGIN@utmist.tail459b5e.ts.net
 ```
 
-A **key passphrase** unlocks your local key. For a **server password** prompt, press Ctrl+C and check the username and key.
+A key passphrase unlocks your local key. At a server password prompt, press Ctrl+C and check the username and registered key.
 
-### Can I type a shorter command?
+### Windows says ssh or ssh-keygen is not recognized
 
-On Windows, run `notepad "$HOME\.ssh\config"` in PowerShell. If creating the file, choose **Save as type → All files** and name it `config` without an extension. On macOS or Linux, open `~/.ssh/config`.
-
-Add this entry. Replace `YOUR_LOGIN` and adjust the key path if needed.
-
-```sshconfig
-Host utmist
-    HostName compute.utmist.ca
-    User YOUR_LOGIN
-    IdentityFile ~/.ssh/id_ed25519
-    IdentitiesOnly yes
-```
-
-Now run `ssh utmist`.
-
-### I still see this guide instead of registration
-
-Select the UTMIST network in Tailscale, enable **Use Tailscale DNS**, and reopen [the portal](https://compute.utmist.ca/). If your browser uses custom DNS, switch to your device’s resolver.
+Search **Start** for **Optional features** and add **OpenSSH Client**. Reopen PowerShell and run `ssh -V`. [Microsoft's OpenSSH installation guide](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)

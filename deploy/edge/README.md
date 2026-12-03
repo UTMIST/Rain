@@ -1,6 +1,8 @@
-# Split DNS for `compute.utmist.ca`
+# Optional UTMIST tailnet split DNS
 
-Today the public name points to Vercel. Members use `utmist.tail459b5e.ts.net:8081` for registration and `utmist.tail459b5e.ts.net` for SSH.
+Production uses [machine sharing](sharing.md). The steps below apply only to a deployment where users join the UTMIST tailnet.
+
+Public DNS points to Vercel.
 
 After the switch, **the compute host runs a DNS server for this one name**.
 

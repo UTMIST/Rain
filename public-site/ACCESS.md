@@ -4,7 +4,7 @@ Accept a share of the compute machine, verify your Misty email, and log in with 
 
 ## Get access
 
-Already registered on this laptop? Connect Tailscale and go to step 3.
+Use these steps the first time you connect from a computer.
 
 ### 1. Accept the machine share
 
@@ -12,46 +12,65 @@ Already registered on this laptop? Connect Tailscale and go to step 3.
 
 ### 2. Log in with Misty and register your key
 
-[Log in with Misty](https://utmist.tail459b5e.ts.net/) to open private registration. Enter your Misty email and check your inbox for the verification code.
+Have this computer’s SSH **public** key (the `.pub` file) ready. With Tailscale connected, [log in with Misty](https://utmist.tail459b5e.ts.net/). Enter your email, then submit the emailed code and the public key together.
 
-On Windows, open **PowerShell**. On macOS or Linux, open **Terminal**. If you need an SSH key, run `ssh-keygen -t ed25519`. Press Enter for the default filename. If asked to overwrite a key, answer **no**.
+#### Find or create an SSH key
 
-Copy your **public** key. Use your own filename if different.
+Open **PowerShell** on Windows or **Terminal** on macOS or Linux. Run `ls ~/.ssh` to see your keys. Look for a pair such as `utmist_compute` (private) and `utmist_compute.pub` (public). If you already have a pair, use it. If the folder is missing, create your first pair below.
 
-**Windows PowerShell**
+**Need a new pair?** Run the command below. Press Enter to accept the suggested location, or type a full path with your chosen filename. If asked to overwrite a key, answer **no**. Follow the passphrase prompts and remember where you saved the key.
+
+```sh
+ssh-keygen -t ed25519
+```
+
+**Register the public key.** Upload the file ending in `.pub`, or use the matching command below to copy it for pasting. Substitute the path where you saved your public key. Keep the private file on your computer.
+
+**Windows PowerShell** — copy to the clipboard.
 
 ```powershell
-Get-Content "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard
+Get-Content "$HOME\.ssh\utmist_compute.pub" | Set-Clipboard
 ```
 
 **macOS or Linux** — Copy the entire line this prints.
 
 ```sh
-cat ~/.ssh/id_ed25519.pub
+cat "$HOME/.ssh/utmist_compute.pub"
 ```
-
-Submit the code and public key in the portal. Save the `msty-…` username Rain gives you.
 
 ### 3. Connect with SSH
 
-Once per laptop, add the following entry near the top of your SSH config. On macOS or Linux, edit `~/.ssh/config`. On Windows, run `notepad "$HOME\.ssh\config"` in PowerShell. Save the file as `config` with no `.txt` extension. Keep any existing entries for other machines.
+**For your first login**, save the `msty-…` username on the confirmation page. Check the **private** key filename, then copy and run the SSH command in PowerShell or Terminal. On first connection, confirm the server fingerprint with the compute team.
+
+**Already registered?** Connect Tailscale and run your saved SSH command. If you saved the shortcut, run the command below.
+
+```sh
+ssh compute.utmist.ca
+```
+
+#### Set up the compute.utmist.ca shortcut
+
+Copy the config from the confirmation page, or fill in the example below. Add it near the top of `~/.ssh/config`. On Windows, run `notepad "$HOME\.ssh\config"` in PowerShell and save as `config` with no `.txt` extension.
 
 ```sshconfig
 Host compute.utmist.ca
     HostName utmist.tail459b5e.ts.net
-    IdentityFile ~/.ssh/id_ed25519
+    User YOUR_LOGIN
+    IdentityFile "~/.ssh/YOUR_PRIVATE_KEY"
     IdentitiesOnly yes
 ```
 
-If you registered a different key, change `IdentityFile` to the path of its **private** key. Keep Tailscale connected. Replace `YOUR_LOGIN` with your Rain username.
-
-```sh
-ssh YOUR_LOGIN@compute.utmist.ca
-```
-
-On first connection, confirm the server fingerprint with the compute team. Run `whoami` to check your login. Use [Slurm](https://slurm.schedmd.com/quickstart.html) to submit jobs and `exit` to disconnect.
+Use your `msty-…` username for `YOUR_LOGIN` and your private filename for `YOUR_PRIVATE_KEY`.
 
 ## Access help
+
+### What can I do once I’m logged in?
+
+Run `whoami` to check your compute username. Use [Slurm](https://slurm.schedmd.com/quickstart.html) to submit jobs and `exit` to disconnect.
+
+### Where can I find my compute username again?
+
+Look for the `User msty-…` line in your saved SSH config, or run `whoami` in an open compute session. If you have neither, open [private registration](https://utmist.tail459b5e.ts.net/) with Tailscale connected and verify the same Misty email with the same public key. The confirmation page shows your username again.
 
 ### The registration page won't open
 
@@ -62,7 +81,7 @@ Check that Tailscale is connected and lists the shared machine `utmist`. If it i
 You can connect directly to the shared machine without an SSH config. Set the filename below to your **private** key and use your Rain username. The `.pub` file goes in the registration portal.
 
 ```text
-ssh -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" YOUR_LOGIN@utmist.tail459b5e.ts.net
+ssh -o IdentitiesOnly=yes -i "$HOME/.ssh/YOUR_PRIVATE_KEY" YOUR_LOGIN@utmist.tail459b5e.ts.net
 ```
 
 A key passphrase unlocks your local key. At a server password prompt, press Ctrl+C and check the username and registered key.

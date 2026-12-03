@@ -115,6 +115,6 @@ def test_shared_portal_uses_private_socket_and_shared_ssh_host(tmp_path, capsys)
         })
 
     assert done.status_code == 200
-    assert "ssh -i ~/.ssh/id_ed25519 msty-ghopper@utmist.tail459b5e.ts.net" in done.text
+    assert '"$HOME/.ssh/YOUR_PRIVATE_KEY"</span> msty-ghopper@utmist.tail459b5e.ts.net' in done.text
     assert "HostName utmist.tail459b5e.ts.net" in done.text
     assert "ssh msty-ghopper@compute.utmist.ca" in done.text

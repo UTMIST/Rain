@@ -316,8 +316,7 @@ def create_app(
                 ssh_public_key=key_text,
                 ssh_key_name=key_filename,
             )
-        identity_file = portal.ssh_identity_path(key_text, key_filename)
-        return portal.approved(request, result, ssh_host, identity_file=identity_file)
+        return portal.approved(request, result, ssh_host, key_name=portal.private_key_name(key_filename))
 
     return app
 

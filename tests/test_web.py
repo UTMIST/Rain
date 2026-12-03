@@ -30,6 +30,7 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert page.headers["cache-control"] == "no-store"
     assert client.get("/static/styles.css").status_code == 200
     assert client.get("/static/portal.js").status_code == 200
+    assert "ssh-keygen -t ed25519" in page.text
 
     step = client.post("/request-code", data={"email": " User@Example.org "})
     assert step.status_code == 200
@@ -37,6 +38,8 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert 'name="ssh_public_key"' in step.text
     assert 'name="ssh_public_key_file"' in step.text
     assert "data-dropzone" in step.text
+    assert "ssh-keygen -t ed25519" in step.text
+    assert "Set-Clipboard" in step.text
     assert 'src="/static/portal.js"' in step.text
     gateway.request.assert_called_once_with("/v1/auth/email/start", {
         "email": "user@example.org", "client_ip": "127.0.0.1",
@@ -52,12 +55,15 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert done.status_code == 200
     assert "SSH key registered" in done.text
     username = rain.username(PERSON_ID)
-    assert f"ssh -i ~/.ssh/id_ed25519 {username}@utmist.tail459b5e.ts.net" in done.text
+    assert 'id="identity-path" value=""' in done.text
+    assert f'"$HOME/.ssh/YOUR_PRIVATE_KEY"</span> {username}@utmist.tail459b5e.ts.net' in done.text
     assert "Host utmist compute.utmist.ca" in done.text
     assert f"ssh {username}@compute.utmist.ca" in done.text
     assert "HostName utmist.tail459b5e.ts.net" in done.text
     assert f"User {username}" in done.text
-    assert "IdentityFile ~/.ssh/id_ed25519" in done.text
+    assert 'IdentityFile <span id="config-identity">"~/.ssh/YOUR_PRIVATE_KEY"' in done.text
+    assert "ssh-keygen -t ed25519" not in done.text
+    assert 'data-needs-identity' in done.text
     assert "IdentitiesOnly yes" in done.text
     assert "sbatch" not in done.text
     slurm_commands.assert_called_with(
@@ -75,8 +81,8 @@ def test_browser_flow_with_uploaded_pub_file(client, tmp_path):
     assert done.status_code == 200
     assert "SSH key registered" in done.text
     username = rain.username(PERSON_ID)
-    assert f"ssh -i ~/.ssh/utmist_key {username}@utmist.tail459b5e.ts.net" in done.text
-    assert "IdentityFile ~/.ssh/utmist_key" in done.text
+    assert f'"$HOME/.ssh/utmist_key"</span> {username}@utmist.tail459b5e.ts.net' in done.text
+    assert 'id="identity-path" value="utmist_key"' in done.text
     assert (tmp_path / "keys" / f"{username}.pub").read_text() == PUBLIC_KEY + "\n"
 
 
@@ -87,8 +93,15 @@ def test_dropped_key_filename_generates_custom_identity_path(client):
     )
     assert done.status_code == 200
     username = rain.username(PERSON_ID)
-    assert f"ssh -i ~/.ssh/custom_rain {username}@utmist.tail459b5e.ts.net" in done.text
-    assert "IdentityFile ~/.ssh/custom_rain" in done.text
+    assert f'"$HOME/.ssh/custom_rain"</span> {username}@utmist.tail459b5e.ts.net' in done.text
+    assert '"~/.ssh/custom_rain"' in done.text
+
+
+@pytest.mark.parametrize("filename", ["key$(date).pub", "public-key.txt", "key%h.pub", "...pub"])
+def test_ambiguous_upload_name_leaves_identity_blank(client, filename):
+    done = client.post("/verify-code", data={**VERIFY, "ssh_public_key": PUBLIC_KEY, "ssh_key_name": filename})
+    assert done.status_code == 200
+    assert 'id="identity-path" value=""' in done.text
 
 
 def test_uploaded_invalid_or_private_key_files(client, gateway):

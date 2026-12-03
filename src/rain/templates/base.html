@@ -33,7 +33,7 @@
     <div class="container workspace">
       <aside aria-label="Registration progress">
         <ol class="progress" role="list">
-          {% for label in ["Misty email", "Verify key", "SSH login"] %}
+          {% for label in ["Misty email", "Code and public key", "SSH login"] %}
           <li{% if step == loop.index %} aria-current="step"{% endif %}>
             <span class="step-number" aria-hidden="true">{{ loop.index }}</span>{{ label }}
           </li>

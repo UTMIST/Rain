@@ -1,0 +1,13 @@
+{# Generated from public-site/ACCESS.md by npm run build:all. #}
+<details class="help-box"><summary>Find or create an SSH key<span aria-hidden="true">+</span></summary><div><p>Open <strong>PowerShell</strong> on Windows or <strong>Terminal</strong> on macOS or Linux. Run <code>ls ~/.ssh</code> to see your keys. Look for a pair such as <code>utmist_compute</code> (private) and <code>utmist_compute.pub</code> (public). If you already have a pair, use it. If the folder is missing, create your first pair below.</p>
+<p><strong>Need a new pair?</strong> Run the command below. Press Enter to accept the suggested location, or type a full path with your chosen filename. If asked to overwrite a key, answer <strong>no</strong>. Follow the passphrase prompts and remember where you saved the key.</p>
+<pre><code class="language-sh">ssh-keygen -t ed25519
+</code></pre>
+<p><strong>Register the public key.</strong> Upload the file ending in <code>.pub</code>, or use the matching command below to copy it for pasting. Substitute the path where you saved your public key. Keep the private file on your computer.</p>
+<p><strong>Windows PowerShell</strong> — copy to the clipboard.</p>
+<pre><code class="language-powershell">Get-Content &quot;$HOME\.ssh\utmist_compute.pub&quot; | Set-Clipboard
+</code></pre>
+<p><strong>macOS or Linux</strong> — Copy the entire line this prints.</p>
+<pre><code class="language-sh">cat &quot;$HOME/.ssh/utmist_compute.pub&quot;
+</code></pre>
+</div></details>

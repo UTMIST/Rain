@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "build:all": "node build.mjs --portal"
   },
   "dependencies": {
     "markdown-it": "15.0.3"

@@ -12,28 +12,16 @@ STATIC_DIR = PACKAGE_DIR / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-_KEY_TYPE_DEFAULTS = {
-    "ssh-ed25519": "~/.ssh/id_ed25519",
-    "ssh-rsa": "~/.ssh/id_rsa",
-    "ecdsa-sha2-nistp256": "~/.ssh/id_ecdsa",
-    "ecdsa-sha2-nistp384": "~/.ssh/id_ecdsa",
-    "ecdsa-sha2-nistp521": "~/.ssh/id_ecdsa",
-    "sk-ssh-ed25519@openssh.com": "~/.ssh/id_ed25519_sk",
-    "sk-ecdsa-sha2-nistp256@openssh.com": "~/.ssh/id_ecdsa_sk",
-}
 
-
-def ssh_identity_path(key_text: str, key_filename: str = "") -> str:
-    """Best-effort ~/.ssh/<private-key> path hint from a dropped .pub filename or key type."""
-    if key_filename:
-        base = Path(key_filename.replace("\\", "/")).name
-        if base.endswith(".pub"):
-            base = base[:-4]
-        safe = re.sub(r"[^A-Za-z0-9._-]", "", base)
-        if safe and safe not in {".", ".."}:
-            return f"~/.ssh/{safe}"
-    first_token = key_text.strip().split(None, 1)[0] if key_text.strip() else ""
-    return _KEY_TYPE_DEFAULTS.get(first_token, "~/.ssh/id_ed25519")
+def private_key_name(public_filename: str) -> str:
+    """Suggest the companion filename only when a .pub file was selected."""
+    base = Path(public_filename.replace("\\", "/")).name
+    if not base.endswith(".pub"):
+        return ""
+    name = base[:-4]
+    if not name.strip() or name in {".", ".."} or not re.fullmatch(r"[\w .,@+'()-]+", name):
+        return ""
+    return name
 
 
 def email_form(request: Request, error: str = "", status: int = 200, *, email: str = ""):
@@ -76,7 +64,7 @@ def approved(
     result,
     hostname: str,
     *,
-    identity_file: str = "~/.ssh/id_ed25519",
+    key_name: str,
 ):
     return templates.TemplateResponse(
         request,
@@ -85,6 +73,6 @@ def approved(
             "step": 3,
             "result": result,
             "hostname": hostname,
-            "identity_file": identity_file,
+            "key_name": key_name,
         },
     )

@@ -155,12 +155,9 @@
     textarea.addEventListener("input", function () {
       clearError();
       textarea.setCustomValidity("");
-      if (!textarea.value.trim()) {
-        if (keyNameInput) {
-          keyNameInput.value = "";
-        }
-        clearFileStatus();
-      }
+      // A pasted key can belong to a different file from the previous upload.
+      if (keyNameInput) keyNameInput.value = "";
+      clearFileStatus();
     });
 
     if (form) {
@@ -174,6 +171,43 @@
         }
       });
     }
+  }
+
+  function initIdentityEditor() {
+    var input = document.getElementById("identity-path");
+    if (!input) return;
+    var feedback = document.getElementById("identity-feedback");
+    var commandPath = document.getElementById("command-identity");
+    var configPath = document.getElementById("config-identity");
+    var snippets = document.querySelectorAll("[data-needs-identity]");
+
+    function update() {
+      var path = input.value.replace(/\\/g, "/").replace(/^(?:\$HOME|\$env:USERPROFILE|%USERPROFILE%)\//i, "~/");
+      var error = "";
+      if (!path.trim()) {
+        error = "Enter your key’s filename to see your SSH command.";
+      } else if (path.endsWith(".pub")) {
+        error = "Enter the matching private filename without .pub.";
+      } else if (!/^(?:~\/|\/|[A-Za-z]:\/)?[\p{L}\p{M}\p{N} .,_@+'()/-]+$/u.test(path) ||
+                 path.endsWith("/") || path.split("/").some(part => part === "." || part === "..")) {
+        error = "Use a filename or full path with letters, numbers, spaces or common filename punctuation.";
+      } else if (!path.includes("/")) {
+        path = "~/.ssh/" + path;
+      } else if (!/^(?:~\/|\/|[A-Za-z]:\/)/.test(path)) {
+        error = "Enter the full path to the key, or just its filename if it is in .ssh.";
+      }
+      if (error) path = "~/.ssh/YOUR_PRIVATE_KEY";
+      // PowerShell and POSIX shells expand $HOME. OpenSSH config expands its own ~.
+      commandPath.textContent = '"' + path.replace(/^~\//, "$HOME/") + '"';
+      configPath.textContent = '"' + path + '"';
+      input.setAttribute("aria-invalid", String(Boolean(error && input.value)));
+      feedback.textContent = error;
+      snippets.forEach(section => { section.hidden = Boolean(error); });
+    }
+
+    document.getElementById("identity-editor").hidden = false;
+    input.addEventListener("input", update);
+    update();
   }
 
   function initCopyButtons() {
@@ -199,6 +233,7 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     initDropzone();
+    initIdentityEditor();
     initCopyButtons();
   });
 })();

@@ -10,42 +10,56 @@
 
 {% block content %}
 <h2>Connect with SSH</h2>
-<p>Your username is <strong>{{ result.slurm_username }}</strong> on cluster <strong>{{ result.cluster }}</strong>.</p>
+<p>Save your compute username <strong><code>{{ result.slurm_username }}</code></strong>.</p>
 
+{% set filename = key_name or "YOUR_PRIVATE_KEY" %}
 <section class="command-block">
-  <h3>Connect directly</h3>
-  <div class="code-card">
-    <pre><code id="cmd-ssh">ssh -i {{ identity_file }} {{ result.slurm_username }}@{{ hostname }}</code></pre>
-    <button type="button" class="btn-copy" data-copy-target="cmd-ssh">Copy command</button>
+  <div class="field" id="identity-editor" hidden>
+    <label for="identity-path">Private key filename or path</label>
+    <input id="identity-path" value="{{ key_name }}" placeholder="e.g. utmist_compute"
+      autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="identity-hint identity-feedback">
+    <p class="field-hint" id="identity-hint">Use the filename in your <code>.ssh</code> folder, without <code>.pub</code>. If you saved the key elsewhere, enter its full path.</p>
+    <p class="field-hint" id="identity-feedback" aria-live="polite"></p>
   </div>
-  <p class="field-hint">If you keep your private key elsewhere, replace <code>{{ identity_file }}</code> with its path.</p>
+  <noscript><p>Use your private key’s path in both snippets before copying them.</p></noscript>
+  <div data-needs-identity>
+    <h3>Run this in PowerShell or Terminal</h3>
+    <div class="code-card">
+      <pre><code id="cmd-ssh">ssh -o IdentitiesOnly=yes -i <span id="command-identity">"$HOME/.ssh/{{ filename }}"</span> {{ result.slurm_username }}@{{ hostname }}</code></pre>
+      <button type="button" class="btn-copy" data-copy-target="cmd-ssh">Copy command</button>
+    </div>
+    <p class="field-hint">On your first connection, check the server fingerprint with the compute team.</p>
+  </div>
 </section>
 
-<section class="command-block">
-  <h3>Use <code>compute.utmist.ca</code> as a shortcut</h3>
-  <p>Add this entry near the top of <code>~/.ssh/config</code>. On Windows, edit <code>%USERPROFILE%\.ssh\config</code>.</p>
-  <div class="code-card">
-    <pre><code id="ssh-config-snippet">Host utmist compute.utmist.ca
+<details class="help-box" data-needs-identity>
+  <summary>Save the <code>compute.utmist.ca</code> shortcut for next time<span aria-hidden="true">+</span></summary>
+  <div class="shortcut-setup">
+    <p>Add this entry near the top of <code>~/.ssh/config</code>. On Windows, run <code>notepad "$HOME\.ssh\config"</code> in PowerShell and save as <code>config</code> with no <code>.txt</code> extension.</p>
+    <div class="code-card">
+      <pre><code id="ssh-config-snippet">Host utmist compute.utmist.ca
   HostName {{ hostname }}
   User {{ result.slurm_username }}
-  IdentityFile {{ identity_file }}
+  IdentityFile <span id="config-identity">"~/.ssh/{{ filename }}"</span>
   IdentitiesOnly yes</code></pre>
-    <button type="button" class="btn-copy" data-copy-target="ssh-config-snippet">Copy config</button>
+      <button type="button" class="btn-copy" data-copy-target="ssh-config-snippet">Copy config</button>
+    </div>
+    <p>Then connect with this command.</p>
+    <div class="code-card">
+      <pre><code id="cmd-ssh-short">ssh {{ result.slurm_username }}@compute.utmist.ca</code></pre>
+      <button type="button" class="btn-copy" data-copy-target="cmd-ssh-short">Copy command</button>
+    </div>
   </div>
-  <p>Then connect with this command.</p>
-  <div class="code-card">
-    <pre><code id="cmd-ssh-short">ssh {{ result.slurm_username }}@compute.utmist.ca</code></pre>
-    <button type="button" class="btn-copy" data-copy-target="cmd-ssh-short">Copy command</button>
-  </div>
-</section>
+</details>
 
 <details class="help-box">
   <summary>Account and key details<span aria-hidden="true">+</span></summary>
   <dl class="details-list">
+    <dt>Cluster</dt><dd><code>{{ result.cluster }}</code></dd>
     <dt>Slurm account</dt><dd><code>{{ result.account }}</code></dd>
     <dt>Person ID</dt><dd><code>{{ result.person_id }}</code></dd>
     <dt>Key fingerprint</dt><dd><code>{{ result.ssh_key_fingerprint }}</code></dd>
   </dl>
 </details>
-<p><a href="/">Register another key</a></p>
+<p><a href="/">Register a key for another device</a></p>
 {% endblock %}

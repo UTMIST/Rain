@@ -448,6 +448,17 @@ def add_local_user(name, person):
     )
 
 
+def ensure_login_slice(login):
+    generator = Path("/usr/local/lib/systemd/system-generators/rain-member-slices")
+    if generator.exists():
+        uid = pwd.getpwnam(login).pw_uid
+        limits = Path(f"/run/systemd/generator/user-{uid}.slice.d/50-rain-login.conf")
+        if not limits.is_file():
+            run("/usr/bin/systemctl", "daemon-reload")
+            if not limits.is_file():
+                raise SyncError("member login limits are unavailable")
+
+
 class SlurmAccount:
     """Provision ordinary members of an existing Slurm account."""
 
@@ -486,6 +497,7 @@ class SlurmAccount:
         if not dry_run:
             if not local_exists:
                 add_local_user(login, person)
+            ensure_login_slice(login)
             if needs_assoc:
                 run(
                     SACCTMGR, "-i", "add", "user", login,

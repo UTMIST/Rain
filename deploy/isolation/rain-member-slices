@@ -1,0 +1,30 @@
+#!/usr/bin/python3
+"""Generate login slice limits for locally provisioned Rain member UIDs."""
+
+from pathlib import Path
+import re
+import sys
+from uuid import UUID
+
+
+def generate(passwd, output):
+    for line in passwd.splitlines():
+        entry = line.split(":")
+        if len(entry) != 7:
+            continue
+        name, _, uid, _, marker, home, _ = entry
+        if not re.fullmatch(r"msty-[a-z0-9_-]+", name) or home != "/home/" + name:
+            continue
+        if not uid.isdecimal() or not 30000 <= int(uid) <= 39999 or not marker.startswith("misty-staging="):
+            continue
+        try:
+            UUID(marker.removeprefix("misty-staging="))
+        except ValueError:
+            continue
+        directory = output / f"user-{int(uid)}.slice.d"
+        directory.mkdir(exist_ok=True, parents=True)
+        (directory / "50-rain-login.conf").symlink_to("/usr/local/lib/rain/member-login.conf")
+
+
+if __name__ == "__main__":
+    generate(Path("/etc/passwd").read_text(), Path(sys.argv[1]))

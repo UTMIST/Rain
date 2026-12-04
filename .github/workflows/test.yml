@@ -16,3 +16,11 @@ jobs:
       - run: uv run --locked --python 3.10 pytest
       - run: npm --prefix public-site ci && npm --prefix public-site run build:all
       - run: git diff --exit-code -- src/rain/templates/ssh_key_help.html
+      - name: Upload the built public guide for PR review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: public-compute-guide
+          path: public-site/site/
+          if-no-files-found: error
+          retention-days: 7

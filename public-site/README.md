@@ -16,6 +16,18 @@ Open <http://localhost:8000>. After an edit, rebuild and refresh. In the Markdow
 
 Commit the regenerated `src/rain/templates/ssh_key_help.html` with guide edits. Vercel builds the public page from Markdown. The Rain package includes the private copy so it can serve the help directly.
 
+### Review a pull request
+
+Open the Vercel preview linked from the PR when available. If Vercel reports a preview permission error, open the **Rain** workflow run for the `pull_request` event. Download **public-compute-guide** from **Artifacts**, extract it, and run the following command in the directory containing `index.html`:
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Visit <http://localhost:8000> to review the built guide. The local server serves the files directly. Use a hosted preview to verify the headers in `vercel.json`.
+
+A Vercel Pro Viewer can inspect deployments. Creating a hosted preview requires deploy access to **UTMIST Infrastructure / compute**. A team owner can grant that access to a regular contributor or create a preview of the reviewed PR commit from the project's **Deployments** page. [Vercel access roles](https://vercel.com/docs/rbac/access-roles)
+
 ## Deploy in Vercel
 
 Use **UTMIST Infrastructure / compute**, the existing project that served the Mist site.

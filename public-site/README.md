@@ -18,7 +18,9 @@ Commit the regenerated `src/rain/templates/ssh_key_help.html` with guide edits. 
 
 ### Review a pull request
 
-Open the **Rain** workflow run for the `pull_request` event. Download **public-compute-guide** from **Artifacts**, extract it, and run the following command in the directory containing `index.html`.
+Once **Rain tests** pass on a same-repository PR to `main`, **Compute preview** sends that commit to Vercel. Open the Vercel link on the PR. Forks and Dependabot PRs can use the downloadable build.
+
+To review the build locally, open the **Rain** workflow run for the `pull_request` event. Download **public-compute-guide** from **Artifacts**, extract it, and run the following command in the directory containing `index.html`.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1
@@ -26,7 +28,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Visit <http://localhost:8000> to review the built guide. The local server serves the files directly. Use a hosted preview to verify the headers in `vercel.json`.
 
-Vercel deploys `main` automatically. For a hosted PR preview, a team owner can open **UTMIST Infrastructure → compute → Deployments → Create Deployment**, enter the reviewed PR commit SHA, confirm **Preview**, and deploy. Pro Viewers can then inspect that deployment. [Vercel Git deployments](https://vercel.com/docs/git) · [Vercel access roles](https://vercel.com/docs/rbac/access-roles)
+Vercel deploys `main` automatically. The preview workflow uses the `VERCEL_TOKEN` environment secret in **Rain → Settings → Environments → Preview**. Limit that environment to the `main` branch. To rotate the key, replace the environment secret with a token that can deploy to **UTMIST Infrastructure / compute**.
 
 ## Deploy in Vercel
 

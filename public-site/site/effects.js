@@ -37,16 +37,33 @@ function letterGlitch(canvas) {
   }, 70);
 }
 
-// The highlighted words resolve left to right out of random letters.
+// The highlighted words resolve left to right out of random letters. Each real letter stays in
+// place, transparent, so the headline keeps its size and line breaks. styles.css draws the
+// random letter over it.
 function decrypt(element) {
   const text = element.textContent;
   const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  const scramble = (char) => (/[a-z]/.test(char) ? pick(LETTERS).toLowerCase() : pick(LETTERS));
+  const heading = element.closest("h1");
+  heading.setAttribute("aria-label", heading.textContent);
+  const slots = [...text].map((char) => {
+    const slot = document.createElement("span");
+    slot.textContent = char;
+    return slot;
+  });
+  element.replaceChildren(...slots);
   let shown = 0;
   const timer = setInterval(() => {
     shown += 0.4;
-    element.textContent = text.slice(0, shown) + text.slice(Math.floor(shown)).replace(/\S/g, scramble);
-    if (shown >= text.length) clearInterval(timer);
+    slots.forEach((slot, index) => {
+      const char = slot.textContent;
+      const hidden = index >= Math.floor(shown) && char !== " ";
+      slot.classList.toggle("slot", hidden);
+      if (hidden) slot.dataset.glyph = /[a-z]/.test(char) ? pick(LETTERS).toLowerCase() : pick(LETTERS);
+    });
+    if (shown < text.length) return;
+    clearInterval(timer);
+    element.textContent = text;
+    heading.removeAttribute("aria-label");
   }, 30);
 }
 

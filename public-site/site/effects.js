@@ -76,18 +76,24 @@ function spotlight(card) {
   });
 }
 
-// Types out a one-line command. The untyped part stays in place, hidden, so nothing shifts.
+// Types out a one-line command. The real command stays whole, selectable and readable the whole
+// time; it is only drawn transparent while an unselectable copy on top of it types itself out.
+// The copy holds the full text with its untyped part hidden, so it wraps exactly like the real one.
 function typeOut(code) {
-  const text = code.textContent.trimEnd();
+  const text = code.textContent;
   const typed = document.createElement("span");
   const untyped = document.createElement("span");
-  typed.className = "typed";
+  const layer = document.createElement("span");
+  layer.className = "type-layer";
+  layer.setAttribute("aria-hidden", "true");
   untyped.className = "untyped";
   untyped.textContent = text;
-  code.replaceChildren(typed, untyped);
+  layer.append(typed, untyped);
+  code.append(layer);
+  code.classList.add("type-pending");
   return () => {
     let shown = 0;
-    code.classList.add("typing");
+    code.classList.replace("type-pending", "typing");
     const timer = setInterval(() => {
       shown++;
       typed.textContent = text.slice(0, shown);
@@ -95,6 +101,7 @@ function typeOut(code) {
       if (shown < text.length) return;
       clearInterval(timer);
       code.classList.remove("typing");
+      layer.remove();
     }, 40);
   };
 }
@@ -107,15 +114,24 @@ function whenSeen(element, callback) {
   }, { threshold: 0.2 }).observe(element);
 }
 
+// Each effect checks for its own element, so a missing one never stops the others. A card is hidden
+// only after its reveal handler is in place.
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  document.documentElement.classList.add("animated");
-  letterGlitch(document.querySelector(".glitch"));
-  decrypt(document.querySelector("h1 strong"));
+  const canvas = document.querySelector(".glitch");
+  if (canvas && "ResizeObserver" in window) letterGlitch(canvas);
+  const highlight = document.querySelector("h1 strong");
+  if (highlight) decrypt(highlight);
   for (const card of document.querySelectorAll(".step-card")) {
     spotlight(card);
-    whenSeen(card, () => card.classList.add("seen"));
+    card.classList.add("lit");
   }
-  for (const code of document.querySelectorAll("pre code")) {
-    if (!code.textContent.trim().includes("\n")) whenSeen(code, typeOut(code));
+  if ("IntersectionObserver" in window) {
+    for (const card of document.querySelectorAll(".step-card")) {
+      whenSeen(card, () => card.classList.add("seen"));
+      card.classList.add("reveal");
+    }
+    for (const code of document.querySelectorAll("pre code")) {
+      if (!code.textContent.trim().includes("\n")) whenSeen(code, typeOut(code));
+    }
   }
 }

@@ -29,13 +29,13 @@ ssh-keygen -t ed25519
 **Windows PowerShell** — copy to the clipboard.
 
 ```powershell
-Get-Content "$HOME\.ssh\utmist_compute.pub" | Set-Clipboard
+Get-Content "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard
 ```
 
 **macOS or Linux** — Copy the entire line this prints.
 
 ```sh
-cat "$HOME/.ssh/utmist_compute.pub"
+cat "$HOME/.ssh/id_ed25519.pub"
 ```
 
 ### 3. Connect with SSH

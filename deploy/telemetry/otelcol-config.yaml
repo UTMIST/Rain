@@ -1,0 +1,84 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu: {}
+      memory: {}
+      load: {}
+      disk: {}
+      filesystem:
+        exclude_mount_points:
+          mount_points: ["^/var/lib/kubelet($|/)", "^/run/k3s($|/)", "^/snap($|/)"]
+          match_type: regexp
+      network: {}
+
+processors:
+  resource/rain:
+    attributes:
+      - key: cluster
+        value: rain
+        action: upsert
+      - key: host.name
+        value: utmist-z1OPA08
+        action: upsert
+      - key: deployment.environment
+        value: prod
+        action: upsert
+  batch/logs:
+    timeout: 2s
+    send_batch_size: 128
+    send_batch_max_size: 200
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+exporters:
+  otlphttp/logs:
+    endpoint: http://192.168.240.2:14318
+    encoding: json
+    compression: none
+    headers:
+      Authorization: "Bearer ${file:/etc/otelcol-contrib/lighthouse-token}"
+    timeout: 8s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 2s
+      max_interval: 30s
+    sending_queue:
+      enabled: true
+      num_consumers: 2
+      queue_size: 500
+  otlphttp/otel:
+    endpoint: http://192.168.240.2:14318
+    headers:
+      Authorization: "Bearer ${file:/etc/otelcol-contrib/lighthouse-token}"
+    timeout: 8s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 2s
+      max_interval: 30s
+    sending_queue:
+      enabled: true
+      num_consumers: 2
+      queue_size: 500
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [batch/logs]
+      exporters: [otlphttp/logs]
+    metrics:
+      receivers: [otlp, hostmetrics]
+      processors: [resource/rain, batch]
+      exporters: [otlphttp/otel]
+    traces:
+      receivers: [otlp]
+      processors: [resource/rain, batch]
+      exporters: [otlphttp/otel]

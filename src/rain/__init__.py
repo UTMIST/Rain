@@ -426,7 +426,7 @@ def local_user_exists(name, person):
 def add_local_user(name, person):
     run(
         "/usr/sbin/useradd",
-        "-m",
+        "-M",
         "-U",
         "-l",
         "-d",
@@ -446,6 +446,43 @@ def add_local_user(name, person):
         "--",
         name,
     )
+
+
+def ensure_shared_home(name):
+    """Create or verify a managed NFS home without granting NFS root access."""
+    entry = pwd.getpwnam(name)
+    group = grp.getgrnam("rain-homes")
+    if group.gr_gid != 64031:
+        raise UserConflict("shared-home provisioning group is inconsistent")
+    run(
+        "/usr/bin/setpriv", f"--reuid={entry.pw_uid}", "--regid=64031",
+        f"--groups={entry.pw_gid}", "/usr/bin/python3",
+        "/usr/local/lib/rain-directory/create-home.py",
+        name, str(entry.pw_uid), str(entry.pw_gid),
+    )
+    mounts = [
+        line.split() for line in run(
+            "/usr/bin/findmnt", "-n", "-M", "/srv/rain-homes", "-o", "SOURCE,FSTYPE"
+        ).splitlines()
+    ]
+    if (
+        not mounts
+        or mounts[-1] != ["192.168.240.2:/srv/rain-homes", "nfs4"]
+        or any(line != ["systemd-1", "autofs"] for line in mounts[:-1])
+    ):
+        raise SyncError("the expected shared-home NFS mount is unavailable")
+    home = Path("/home") / name
+    target = "/srv/rain-homes/" + name
+    try:
+        info = os.lstat(home)
+    except FileNotFoundError:
+        try:
+            os.symlink(target, home)
+        except OSError as exc:
+            raise SyncError("could not link shared home") from exc
+    else:
+        if not stat.S_ISLNK(info.st_mode) or os.readlink(home) != target:
+            raise UserConflict("managed home is not the expected shared-home link")
 
 
 def ensure_login_slice(login):
@@ -497,6 +534,7 @@ class SlurmAccount:
         if not dry_run:
             if not local_exists:
                 add_local_user(login, person)
+            ensure_shared_home(login)
             ensure_login_slice(login)
             if needs_assoc:
                 run(

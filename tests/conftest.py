@@ -65,6 +65,7 @@ def app(gateway, slurm_commands, tmp_path):
         patch("rain.get_ssh_key_info", return_value=None),
         patch("rain.pwd.getpwall", return_value=[]),
         patch("rain.PROVISION_LOCK", tmp_path / "provision.lock"),
+        patch("rain.MEMBERS_DIR", tmp_path / "members"),
     ):
         (tmp_path / "keys").mkdir(mode=0o700)
         yield create_app(gateway, keys_dir=tmp_path / "keys")

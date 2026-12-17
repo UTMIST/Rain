@@ -114,6 +114,10 @@ def main():
     if args.confirm_person and not args.apply:
         parser.error("--confirm-person requires --apply")
     try:
+        if args.apply:
+            from rain import admin
+
+            admin.lift_expired()
         reconcile(configured_registration(), apply=args.apply, approved=args.confirm_person)
     except (rain.SyncError, OSError, ValueError, HTTPException) as exc:
         print(f"Offboarding incomplete: {exc}", file=sys.stderr)

@@ -174,7 +174,9 @@ class Registration:
         if key:
             try:
                 backend = self.provisioner or rain
-                username = backend.register_key(person.person_id, data.name, key=key, keys_dir=self.keys_dir, **self.target)
+                username = backend.register_key(
+                    person.person_id, data.name, key=key, keys_dir=self.keys_dir, email=person.email, **self.target,
+                )
             except rain.UserConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
             except (OSError, rain.SyncError) as exc:

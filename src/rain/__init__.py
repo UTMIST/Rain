@@ -377,6 +377,7 @@ def run(*args):
 SACCTMGR = "/usr/bin/sacctmgr"
 REVOKED_DIR = Path("/var/lib/rain/revoked")
 PROVISION_LOCK = "/var/lib/rain/provision.lock"
+MEMBERS_DIR = Path("/var/lib/rain/members")
 
 
 @contextmanager
@@ -552,10 +553,56 @@ def provision_login(person, name, cluster, account):
         return login
 
 
-def register_key(person, name, cluster, account, key, keys_dir):
+def write_json(path, data):
+    """Replace a root-only state file atomically."""
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            json.dump(data, target)
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def read_member(person):
+    try:
+        record = json.loads((MEMBERS_DIR / str(UUID(str(person)))).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def record_member(person, login, email=None, name=None, now=None):
+    """Remember who a login belongs to. Blank values keep what is already known."""
+    now = int(time.time()) if now is None else now
+    MEMBERS_DIR.mkdir(mode=0o700, exist_ok=True)
+    record = read_member(person)
+    record.update(person_id=str(UUID(str(person))), login=login)
+    for field, value in (("email", email), ("name", name)):
+        if value:
+            record[field] = str(value)[:320]
+    record.setdefault("first_registered", now)
+    record["last_registered"] = now
+    write_json(MEMBERS_DIR / record["person_id"], record)
+    return record
+
+
+def register_key(person, name, cluster, account, key, keys_dir, email=None):
     with provisioning_lock():
         login, _ = SlurmAccount(cluster, account).provision(person, name)
         save_ssh_key(login, key, keys_dir=keys_dir)
+        try:
+            record_member(person, login, email, name)
+        except OSError as exc:
+            # The login works without the record; `rain members import` can fill it in.
+            LOG.error("could not record the owner of %s: %s", login, exc)
+        LOG.info("registered a key for %s (%s)", login, person)
         return login
 
 
@@ -587,6 +634,10 @@ def main():
         from rain import web
 
         return web.main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] in {"members", "usage", "ban", "unban", "kick"}:
+        from rain import admin
+
+        return admin.main(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true", help="run one sync and exit")
     parser.add_argument(

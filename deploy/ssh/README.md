@@ -70,3 +70,29 @@ disabled while investigating.
 4. To readmit a reviewed, active identity, remove only that UUID's files in
    `/var/lib/rain/revoked/` and `/var/lib/rain/offboarding/UUID.done`, then run
    `chage -E -1 LOGIN`. Reinvite the member and have them register a fresh key.
+
+## Look up, ban or remove a member
+
+Run these as root on the compute host. Each one accepts a login, a Misty UUID
+or the member's email.
+
+```sh
+rain members                      # every managed login, its owner and state
+rain members msty-LOGIN           # one member
+rain usage --since now-7days      # jobs and CPU, GPU and Tenstorrent hours
+rain kick LOGIN --reason "..."    # cancel jobs and end sessions
+rain ban LOGIN --reason "..."     # also expire the login, remove keys and the Slurm association
+rain ban LOGIN --reason "..." --for 7d
+rain unban LOGIN
+```
+
+A ban does not change the member's Misty account. It blocks registration until
+`rain unban`, after which the member registers a key again. A ban with `--for`
+is lifted by the offboarding timer within five minutes of its end. `rain unban`
+refuses a member Misty offboarded unless you add `--force`. Revoke the
+Tailscale share by hand. Bans, unbans and kicks are appended to
+`/var/lib/rain/audit.log`.
+
+Rain records each member's email and name in `/var/lib/rain/members/` when
+they register a key. For logins created before that, export the people from
+Misty's directory (`GET /people`) and run `rain members --import PEOPLE.json`.

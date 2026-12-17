@@ -2,6 +2,7 @@
 
 from ipaddress import ip_address
 import json
+import logging
 import os
 import socket
 import sys
@@ -92,4 +93,5 @@ class BrokerClient:
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     serve_one(configured_registration(), sys.stdin.buffer, sys.stdout.buffer)

@@ -31,6 +31,19 @@ def test_broker_requires_confirmation_and_eligibility(gateway, tmp_path):
     assert len(list(tmp_path.glob("*.pub"))) == 1
 
 
+def test_a_compute_ban_blocks_registration_where_the_gateway_reports_bans(gateway, tmp_path):
+    backend = FakeCluster(keys_dir=tmp_path)
+    request = {"operation": "verify-code", "address": "127.0.0.1",
+               "data": {"challenge_id": str(CHALLENGE_ID), "code": "012345", "ssh_public_key": PUBLIC_KEY}}
+    gateway.banned = True
+    reply = exchange(Registration(gateway, "rain", "misty-staging", tmp_path, backend, bans=True), request)
+    assert reply["status"] == 403 and "suspended" in reply["detail"]
+    assert not backend.person_logins
+    # A gateway or key without compute bans is never asked for them.
+    assert exchange(Registration(gateway, "rain", "misty-staging", tmp_path, backend), request)["status"] == 200
+    assert [call.args[0].endswith("/compute-access") for call in gateway.request.call_args_list].count(True) == 1
+
+
 def test_broker_rejects_unknown_and_oversized_operations():
     access = Mock()
     assert exchange(access, {"operation": "register-key", "address": "::1"})["status"] == 400

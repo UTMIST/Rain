@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+{
+ if /usr/sbin/nft list table inet rain_ingress >/dev/null 2>&1; then echo 'delete table inet rain_ingress'; fi
+ cat /etc/rain-ingress.nft
+} | /usr/sbin/nft -f -

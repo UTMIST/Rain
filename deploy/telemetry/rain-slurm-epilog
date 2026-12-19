@@ -1,0 +1,5 @@
+#!/bin/sh
+out=$(/usr/bin/python3 /usr/local/lib/rain-otel/slurm_otel.py --mode epilog 2>&1)
+rc=$?
+[ -n "$out" ] && logger -t rain-slurm-otel-epilog "job=${SLURM_JOB_ID:-?} rc=$rc $out"
+exit 0

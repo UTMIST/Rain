@@ -113,9 +113,19 @@ def main():
     args = parser.parse_args()
     if args.confirm_person and not args.apply:
         parser.error("--confirm-person requires --apply")
-    try:
-        reconcile(configured_registration(), apply=args.apply, approved=args.confirm_person)
-    except (rain.SyncError, OSError, ValueError, HTTPException) as exc:
-        print(f"Offboarding incomplete: {exc}", file=sys.stderr)
-        return 1
-    return 0
+    from rain import admin
+
+    access = configured_registration()
+    steps = [lambda: reconcile(access, apply=args.apply, approved=args.confirm_person)]
+    if args.apply:
+        steps.insert(0, admin.lift_expired)
+    if access.bans and not args.confirm_person:
+        steps.append(lambda: admin.sync_bans(access, apply=args.apply))
+    status = 0
+    for step in steps:  # One failing step must not hold back the others.
+        try:
+            step()
+        except (rain.SyncError, OSError, ValueError, HTTPException) as exc:
+            print(f"Offboarding incomplete: {exc}", file=sys.stderr)
+            status = 1
+    return status

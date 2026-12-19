@@ -1,0 +1,13 @@
+[Unit]
+Description=Rain Slurm & NVIDIA GPU OpenTelemetry Exporter
+After=network-online.target otelcol-contrib.service slurmctld.service
+Wants=otelcol-contrib.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/rain-otel/slurm_otel.py --mode daemon
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

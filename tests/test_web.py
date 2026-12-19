@@ -70,6 +70,8 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
         rain.SACCTMGR, "-i", "add", "user", username, "Cluster=rain", "Account=misty-staging",
     )
     assert (tmp_path / "keys" / f"{username}.pub").read_text() == PUBLIC_KEY + "\n"
+    owner = rain.read_member(PERSON_ID)
+    assert (owner["login"], owner["email"]) == (username, "user@example.org")
 
 
 def test_browser_flow_with_uploaded_pub_file(client, tmp_path):

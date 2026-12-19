@@ -70,3 +70,38 @@ disabled while investigating.
 4. To readmit a reviewed, active identity, remove only that UUID's files in
    `/var/lib/rain/revoked/` and `/var/lib/rain/offboarding/UUID.done`, then run
    `chage -E -1 LOGIN`. Reinvite the member and have them register a fresh key.
+
+## Look up, ban or remove a member
+
+Run these as root on the compute host. Each one accepts a login, a Misty UUID
+or the member's email.
+
+```sh
+rain members                      # every managed login, its owner and state
+rain members msty-LOGIN           # one member
+rain usage --since now-7days      # jobs and CPU, GPU and Tenstorrent hours
+rain kick LOGIN --reason "..."    # cancel jobs and end sessions
+rain ban LOGIN --reason "..."     # also expire the login, remove keys and the Slurm association
+rain ban LOGIN --reason "..." --for 7d
+rain unban LOGIN
+```
+
+A ban does not change the member's Misty account. It blocks registration until
+`rain unban`, after which the member registers a key again. A ban with `--for`
+is lifted by the offboarding timer within five minutes of its end. `rain unban`
+refuses a member Misty offboarded unless you add `--force`. Revoke the
+Tailscale share by hand. Bans, unbans and kicks are appended to
+`/var/lib/rain/audit.log`.
+
+Misty admins can also ban from Discord with `/compute-access ban`, `unban` and
+`status`. To apply those bans here, give the gateway key the `compute:read`
+scope and set `MISTY_COMPUTE_BANS=1` in `/etc/misty-slurm-sync/sync.env`. The
+offboarding timer then applies a Misty ban within five minutes, the same way
+`rain ban` does, and the portal refuses a banned person's registration. Only
+Misty lifts a Misty ban. `rain unban` on one is undone at the next sync. Misty
+never lifts a ban made with `rain ban`. Run `rain-offboard` without `--apply`
+to list the Misty bans it would apply or lift.
+
+Rain records each member's email and name in `/var/lib/rain/members/` when
+they register a key. For logins created before that, export the people from
+Misty's directory (`GET /people`) and run `rain members --import PEOPLE.json`.

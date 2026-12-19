@@ -16,6 +16,7 @@ PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqq90UoX99a5Y5oWpQk2vXpQYkQ9
 class GatewayStub:
     environment = "staging"
     active = True
+    banned = False
     issuer = "misty:staging"
 
     def request(self, path, data=None):
@@ -28,6 +29,8 @@ class GatewayStub:
             payload.update(person_id=str(PERSON_ID), email="user@example.org")
         elif path.startswith("/v1/auth/people/"):
             payload["active"] = self.active
+            if path.endswith("/compute-access"):
+                payload.update(banned=self.banned, reason="mining" if self.banned else None, expires_at=None)
         else:
             assert path == "/v1/auth/issuer"
         return json.dumps(payload).encode()

@@ -14,7 +14,7 @@ from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, StrictBool, StringConstraints, ValidationError
+from pydantic import AwareDatetime, BaseModel, StrictBool, StringConstraints, ValidationError
 import uvicorn
 
 import rain
@@ -106,6 +106,12 @@ class Eligibility(Issuer):
     active: StrictBool
 
 
+class ComputeAccess(Eligibility):
+    banned: StrictBool
+    reason: str | None = None
+    expires_at: AwareDatetime | None = None
+
+
 class Cluster(BaseModel):
     cluster: str
     account: str
@@ -134,11 +140,12 @@ class Error(BaseModel):
 class Registration:
     """Perform each gateway and identity check inside the provisioning boundary."""
 
-    def __init__(self, misty, cluster, account, keys_dir, provisioner=None):
+    def __init__(self, misty, cluster, account, keys_dir, provisioner=None, bans=False):
         self.misty = misty
         self.target = {"cluster": cluster, "account": account}
         self.keys_dir = keys_dir
         self.provisioner = provisioner
+        self.bans = bans  # Whether this gateway and key report Misty's compute bans.
 
     def status(self) -> Status:
         try:
@@ -152,11 +159,17 @@ class Registration:
             "email": data.email.lower(), "client_ip": address,
         }))
 
-    def eligibility(self, person_id):
-        result = gateway_data(Eligibility, self.misty.request(f"/v1/auth/people/{person_id}/status"))
+    def lookup(self, model, person_id, resource):
+        result = gateway_data(model, self.misty.request(f"/v1/auth/people/{person_id}/{resource}"))
         if result.issuer != f"misty:{self.misty.environment}":
             raise HTTPException(403, "Unexpected eligibility issuer.")
         return result
+
+    def eligibility(self, person_id):
+        return self.lookup(Eligibility, person_id, "status")
+
+    def compute_access(self, person_id):
+        return self.lookup(ComputeAccess, person_id, "compute-access")
 
     def verify_code(self, data: Verification, address: str) -> Approval:
         key = fingerprint = None
@@ -171,6 +184,8 @@ class Registration:
             raise HTTPException(403, "Unexpected authentication issuer.")
         if not self.eligibility(person.person_id).active:
             raise HTTPException(403, "Misty account is not currently active.")
+        if self.bans and self.compute_access(person.person_id).banned:
+            raise HTTPException(403, "Your compute access is suspended. Contact a UTMIST admin.")
         if key:
             try:
                 backend = self.provisioner or rain

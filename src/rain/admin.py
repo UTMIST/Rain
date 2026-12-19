@@ -18,6 +18,7 @@ from rain import offboard
 AUDIT_LOG = Path("/var/lib/rain/audit.log")
 SCANCEL = "/usr/bin/scancel"
 SACCT = "/usr/bin/sacct"
+MISTY = "misty"  # Marks a ban Misty reported, which only Misty lifts.
 DURATION = re.compile(r"([1-9][0-9]{0,3})([hdw])")
 UNITS = {"h": 3600, "d": 86400, "w": 604800}
 
@@ -103,14 +104,14 @@ def kick(login):
 def ban(member, reason, actor, *, until=None, keys_dir, cluster, now=None):
     person = UUID(member["person_id"])
     rain.REVOKED_DIR.mkdir(mode=0o700, exist_ok=True)
+    record = {"kind": "ban", "reason": reason, "actor": actor,
+              "at": int(time.time()) if now is None else now, "until": until}
     # Write the marker first: it blocks registration even if a later step fails.
-    rain.write_json(rain.REVOKED_DIR / str(person), {
-        "kind": "ban", "reason": reason, "actor": actor,
-        "at": int(time.time()) if now is None else now, "until": until,
-    })
+    rain.write_json(rain.REVOKED_DIR / str(person), record)
     audit("ban", member, actor, reason=reason, until=until)
     offboard.revoke(SimpleNamespace(keys_dir=keys_dir, target={"cluster": cluster}), person, member["login"])
     kick(member["login"])
+    rain.write_json(rain.REVOKED_DIR / str(person), {**record, "enforced": True})
 
 
 def unban(member, actor, *, force=False):
@@ -137,9 +138,45 @@ def lift_expired(now=None):
     with rain.provisioning_lock():
         for row in members():
             record = marker(UUID(row["person_id"])) or {}
-            if record.get("kind") == "ban" and isinstance(record.get("until"), int) and record["until"] <= now:
+            if (record.get("kind") == "ban" and record.get("actor") != MISTY
+                    and isinstance(record.get("until"), int) and record["until"] <= now):
                 unban(row, "rain-offboard.timer")
                 print(f"{row['login']}: suspension ended")
+
+
+def sync_bans(access, *, apply=False):
+    """Apply and lift the compute bans Misty reports. Runs from the offboarding timer."""
+    failures = []
+    with rain.provisioning_lock():
+        rows = members()
+        # Finish all lookups before acting. An unavailable gateway must change nothing.
+        reported = {row["login"]: access.compute_access(row["person_id"]) for row in rows}
+        for row in rows:
+            theirs, record = reported[row["login"]], marker(UUID(row["person_id"]))
+            ours = record is not None and record.get("actor") == MISTY
+            until = int(theirs.expires_at.timestamp()) if theirs.expires_at else None
+            # Host bans and offboarding stay as they are, whatever Misty reports.
+            if theirs.banned and (record is None or (ours and (
+                    not record.get("enforced") or (record["reason"], record["until"]) != (theirs.reason, until)))):
+                change = f"banned by Misty: {theirs.reason}"
+            elif ours and not theirs.banned:
+                change = "Misty ban lifted"
+            else:
+                continue
+            if not apply:
+                print(f"{row['login']}: pending, {change}")
+                continue
+            try:
+                if theirs.banned:
+                    ban(row, theirs.reason, MISTY, until=until, keys_dir=access.keys_dir,
+                        cluster=access.target["cluster"])
+                else:
+                    unban(row, MISTY)
+                print(f"{row['login']}: {change}")
+            except (rain.SyncError, OSError) as exc:
+                failures.append(f"{row['login']}: {exc}")
+    if failures:
+        raise rain.SyncError("; ".join(failures))
 
 
 def usage(since, login=None):
@@ -214,6 +251,8 @@ def main(argv=None):
                                            help="also readmit a member offboarded by Misty")
     commands.choices["kick"].add_argument("--reason", required=True)
     args = parser.parse_args(argv)
+    if getattr(args, "by", None) == MISTY:
+        parser.error(f"--by {MISTY} is reserved for bans Misty reports")
     try:
         if args.command == "members" and args.source:
             import_people(args.source)

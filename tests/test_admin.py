@@ -1,8 +1,10 @@
+from datetime import datetime, timezone
 import json
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import UUID
 
+from fastapi import HTTPException
 import pytest
 
 import rain
@@ -136,3 +138,63 @@ def test_command_line_reports_unknown_members(host, capsys):
     assert "0 managed members" in capsys.readouterr().err
     assert admin.main(["members"]) == 0
     assert "msty-alice  active  Alice@Example.org" in capsys.readouterr().out
+
+
+def misty(bans):
+    """A registration whose gateway reports these people as banned."""
+    access = Mock(keys_dir="/keys", target={"cluster": "rain"})
+    access.compute_access.side_effect = lambda person: SimpleNamespace(
+        banned=UUID(person) in bans, **{"reason": None, "expires_at": None, **bans.get(UUID(person), {})})
+    return access
+
+
+def test_misty_bans_are_applied_once_and_lifted_only_by_misty(host, capsys):
+    ends = datetime.fromtimestamp(NOW, timezone.utc)
+    access = misty({ALICE: {"reason": "mining", "expires_at": ends}})
+    admin.sync_bans(access)
+    assert "msty-alice: pending, banned by Misty: mining" in capsys.readouterr().out
+    assert admin.find("msty-alice")["state"] == "active"
+    for _ in range(2):
+        admin.sync_bans(access, apply=True)
+    host.revoke.assert_called_once()
+    host.kick.assert_called_once_with("msty-alice")
+    record = admin.marker(ALICE)
+    assert (record["actor"], record["reason"], record["until"], record["enforced"]) == (
+        "misty", "mining", NOW, True)
+    assert admin.find("msty-bob")["state"] == "active"
+    # Misty decides when its ban ends, including one whose expiry has passed here.
+    admin.lift_expired(now=NOW + 1)
+    assert admin.find("msty-alice")["state"].startswith("banned until")
+    admin.sync_bans(misty({ALICE: {"reason": "shared account"}}), apply=True)
+    assert admin.find("msty-alice")["reason"] == "shared account"
+    admin.sync_bans(misty({}), apply=True)
+    assert admin.find("msty-alice")["state"] == "active"
+    assert [(entry["action"], entry["actor"]) for entry in audit(host)] == [
+        ("ban", "misty"), ("ban", "misty"), ("unban", "misty")]
+
+
+def test_misty_bans_leave_host_bans_and_offboarding_alone(host):
+    admin.ban(admin.find("msty-alice"), "abuse", "mod", keys_dir="/keys", cluster="rain")
+    (host.path / "revoked" / str(BOB)).touch()
+    for bans in ({}, {ALICE: {"reason": "mining"}, BOB: {"reason": "mining"}}):
+        admin.sync_bans(misty(bans), apply=True)
+        assert admin.marker(ALICE)["actor"] == "mod"
+        assert admin.find("msty-bob")["state"] == "offboarded"
+    with pytest.raises(SystemExit):
+        admin.main(["ban", "msty-alice", "--reason", "x", "--by", "misty"])
+
+
+def test_an_outage_changes_nothing_and_failed_cleanup_is_retried(host):
+    access = misty({ALICE: {"reason": "mining"}, BOB: {"reason": "mining"}})
+    access.compute_access.side_effect = [SimpleNamespace(banned=True), HTTPException(503, "unavailable")]
+    with pytest.raises(HTTPException):
+        admin.sync_bans(access, apply=True)
+    assert admin.marker(ALICE) is None
+    access = misty({ALICE: {"reason": "mining"}, BOB: {"reason": "mining"}})
+    host.kick.side_effect = [rain.SyncError("msty-alice still has running processes"), None, None]
+    with pytest.raises(rain.SyncError, match="msty-alice"):
+        admin.sync_bans(access, apply=True)
+    assert "enforced" not in admin.marker(ALICE) and admin.marker(BOB)["enforced"]
+    admin.sync_bans(access, apply=True)
+    assert admin.marker(ALICE)["enforced"]
+    assert [call.args[0] for call in host.kick.call_args_list] == ["msty-alice", "msty-bob", "msty-alice"]

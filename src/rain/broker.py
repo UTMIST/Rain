@@ -48,6 +48,7 @@ def configured_registration():
                     os.environ.get("MISTY_ENVIRONMENT", DEFAULT_ENVIRONMENT)),
         os.environ.get("SLURM_CLUSTER", DEFAULT_CLUSTER), os.environ.get("SLURM_ACCOUNT", DEFAULT_ACCOUNT),
         os.environ.get("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR),
+        bans=os.environ.get("MISTY_COMPUTE_BANS") == "1",
     )
 
 

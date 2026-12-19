@@ -5,7 +5,7 @@ from fastapi import HTTPException
 import pytest
 
 import rain
-from rain import offboard
+from rain import admin, offboard
 
 
 @pytest.fixture
@@ -62,3 +62,24 @@ def test_revoke_removes_legacy_accounts_on_the_same_cluster(tmp_path, monkeypatc
     assert [args[-1] for args in removed] == ["Account=prod", "Account=staging"]
     assert all("Name=msty-test" in args and "Cluster=rain" in args for args in removed)
     assert not key.exists()
+
+
+def test_a_failing_step_does_not_hold_back_the_others(monkeypatch, capsys):
+    access = Mock(bans=True)
+    lift, sync = Mock(), Mock()
+    monkeypatch.setattr(offboard, "configured_registration", lambda: access)
+    monkeypatch.setattr(offboard, "reconcile", Mock(side_effect=rain.SyncError("slurmdbd is down")))
+    monkeypatch.setattr(admin, "lift_expired", lift)
+    monkeypatch.setattr(admin, "sync_bans", sync)
+    monkeypatch.setattr("sys.argv", ["rain-offboard", "--apply"])
+    assert offboard.main() == 1
+    assert "slurmdbd is down" in capsys.readouterr().err
+    lift.assert_called_once_with()
+    sync.assert_called_once_with(access, apply=True)
+    # Without --apply the ban sync only reports. Without bans enabled it never runs.
+    monkeypatch.setattr("sys.argv", ["rain-offboard"])
+    offboard.main()
+    sync.assert_called_with(access, apply=False)
+    access.bans = False
+    offboard.main()
+    assert sync.call_count == 2 and lift.call_count == 1

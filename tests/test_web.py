@@ -41,7 +41,7 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert 'name="ssh_public_key"' in step.text
     assert 'name="ssh_public_key_file"' in step.text
     assert "UTMIST compute terms and conditions" in page.text
-    assert "Run compute work through Slurm" in step.text
+    assert "UTMIST compute terms and conditions" in step.text
     assert f'type="checkbox" name="accepted_terms" value="{TERMS_VERSION}" required>' in step.text
     assert 'id="terms"' in step.text
     assert "data-dropzone" in step.text

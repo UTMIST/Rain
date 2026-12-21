@@ -22,7 +22,6 @@ Background and status commands: [shared-homes/README.md](shared-homes/README.md)
 | `shared-homes/rain-directory-sync.service`, `.timer` | `/etc/systemd/system/` |
 | `shared-homes/shared-homes.conf` | `/etc/systemd/system/rain.service.d/` and `rain-registration@.service.d/` |
 | `rain-maintenance.conf` | `/etc/systemd/system/rain.service.d/00-maintenance.conf` |
-| `shared-homes/cutover/` | `/usr/local/lib/rain-directory/` |
 
 `rain.ensure_shared_home` runs `create-home.py` for every registration, so a
 host without the NFS mount, the `rain-homes` group (GID 64031) and that script
@@ -33,9 +32,6 @@ cannot provision members. `sync.py` runs from its own virtualenv at
 `test-live-provision.py` loads the Rain module from
 `/usr/local/lib/rain-directory/rain-init-candidate.py`. Copy
 `src/rain/__init__.py` there before running it.
-
-The scripts in `shared-homes/cutover/` moved the existing homes onto the share
-on 2026-12-12. They are kept as a record of that one-time change.
 
 Not tracked yet: the `utmist-tt` side (slapd, SSSD, the NFS export, the
 cache-refresh timer and the reservation guard).

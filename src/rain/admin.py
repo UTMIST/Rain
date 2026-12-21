@@ -83,7 +83,7 @@ def audit(action, member, actor, **details):
 
 
 def attempt(*args):
-    """Run a cleanup command whose non-zero exit only means nothing was left."""
+    """Run a cleanup or probe command and return its exit code."""
     try:
         return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=60).returncode
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -97,21 +97,36 @@ def kick(login):
     rain.run(SCANCEL, "--user", login)
     attempt("/usr/bin/loginctl", "terminate-user", login)
     attempt("/usr/bin/pkill", "-KILL", "-u", login)
-    if attempt("/usr/bin/pgrep", "-u", login) == 0:
+    remaining = attempt("/usr/bin/pgrep", "-u", login)
+    if remaining == 0:
         raise rain.SyncError(f"{login} still has running processes")
+    if remaining != 1:
+        raise rain.SyncError(f"could not verify {login} has no running processes")
 
 
 def ban(member, reason, actor, *, until=None, keys_dir, cluster, now=None):
     person = UUID(member["person_id"])
-    rain.REVOKED_DIR.mkdir(mode=0o700, exist_ok=True)
     record = {"kind": "ban", "reason": reason, "actor": actor,
               "at": int(time.time()) if now is None else now, "until": until}
-    # Write the marker first: it blocks registration even if a later step fails.
-    rain.write_json(rain.REVOKED_DIR / str(person), record)
-    audit("ban", member, actor, reason=reason, until=until)
-    offboard.revoke(SimpleNamespace(keys_dir=keys_dir, target={"cluster": cluster}), person, member["login"])
-    kick(member["login"])
-    rain.write_json(rain.REVOKED_DIR / str(person), {**record, "enforced": True})
+    details = {"reason": reason, "until": until}
+    try:
+        audit("ban-attempt", member, actor, **details)
+    except OSError as exc:
+        print(f"Could not audit ban attempt for {member['login']}: {exc}", file=sys.stderr)
+    try:
+        rain.REVOKED_DIR.mkdir(mode=0o700, exist_ok=True)
+        # Block registration before attempting any cleanup.
+        rain.write_json(rain.REVOKED_DIR / str(person), record)
+        offboard.revoke(SimpleNamespace(keys_dir=keys_dir, target={"cluster": cluster}), person, member["login"])
+        kick(member["login"])
+        rain.write_json(rain.REVOKED_DIR / str(person), {**record, "enforced": True})
+    except (OSError, rain.SyncError) as exc:
+        try:
+            audit("ban-failed", member, actor, error=str(exc), **details)
+        except OSError as log_error:
+            print(f"Could not audit failed ban for {member['login']}: {log_error}", file=sys.stderr)
+        raise
+    audit("ban", member, actor, **details)
 
 
 def unban(member, actor, *, force=False):

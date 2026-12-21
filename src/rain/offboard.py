@@ -68,8 +68,16 @@ def remove_associations(access, login):
 
 
 def revoke(access, person, login):
+    from rain import admin
+
     # Keep this durable guard through partial failures and subsequent roster syncs.
-    (rain.REVOKED_DIR / str(person)).touch(mode=0o600)
+    path, record = rain.REVOKED_DIR / str(person), admin.marker(person)
+    if record and record.get("kind") == "ban":
+        # Record the offboarding beside the ban before acting, so the ban ending
+        # cannot readmit the member, even if a step below fails.
+        rain.write_json(path, {**record, "offboarding": True})
+    else:
+        path.touch(mode=0o600)
     lock_out(access, login)
     remove_associations(access, login)
     print(f"{login}: login expired, keys removed, compute association absent. Review jobs, sessions and machine share.")

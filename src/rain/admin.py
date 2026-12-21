@@ -40,9 +40,9 @@ def marker(person):
     return data if isinstance(data, dict) else {}
 
 
-def offboarded(person, record):
-    """Whether Misty offboarded this member, with or without a ban on top."""
-    return record is not None and (record.get("kind") != "ban" or (offboard.STATE / f"{person}.done").exists())
+def offboarded(record):
+    """Whether Misty's offboarding of this member has started, with or without a ban on top."""
+    return record is not None and (record.get("kind") != "ban" or bool(record.get("offboarding")))
 
 
 def state(person):
@@ -52,7 +52,7 @@ def state(person):
     if record.get("kind") != "ban":
         return "offboarded"
     banned = f"banned until {stamp(record['until'])}" if record.get("until") else "banned"
-    return f"{banned}, offboarded" if offboarded(person, record) else banned
+    return f"{banned}, offboarded" if offboarded(record) else banned
 
 
 def members():
@@ -114,6 +114,8 @@ def ban(member, reason, actor, *, until=None, keys_dir, cluster, now=None):
     person = UUID(member["person_id"])
     record = {"kind": "ban", "reason": reason, "actor": actor,
               "at": int(time.time()) if now is None else now, "until": until}
+    if offboarded(marker(person)):
+        record["offboarding"] = True  # The ban ending must leave the offboarding in place.
     details = {"reason": reason, "until": until}
     try:
         audit("ban-attempt", member, actor, **details)
@@ -155,7 +157,7 @@ def unban(member, actor, *, force=False):
             f"{member['login']} was offboarded because Misty marked them inactive; "
             "reactivate them in Misty, then repeat with --force"
         )
-    if offboarded(person, record) and not force:
+    if offboarded(record) and not force:
         # Only the ban ends. Leave the offboarding marker, the expired login and the
         # completion record as Misty's offboarding left them.
         rain.write_json(rain.REVOKED_DIR / str(person), {})

@@ -158,6 +158,60 @@ def test_banning_an_offboarded_member_does_not_let_unban_readmit_them(host, caps
     assert not (host.path / "offboarding" / f"{ALICE}.done").exists()
 
 
+def fail_to_offboard_alice(host):
+    """Misty retires Alice, and the offboarding run fails at the Slurm step."""
+    access = misty({})
+    access.eligibility.side_effect = lambda person: SimpleNamespace(active=person != ALICE)
+    host.remove_associations.side_effect = rain.SyncError("slurmdbd is down")
+    with pytest.raises(rain.SyncError):
+        offboard.reconcile(access, apply=True, approved=ALICE, now=NOW)
+    host.remove_associations.side_effect = None
+    assert not (host.path / "offboarding" / f"{ALICE}.done").exists()
+    host.run.reset_mock()
+    return access
+
+
+def assert_offboarding_still_pending(host, access):
+    assert admin.find("msty-alice")["state"] == "offboarded"
+    assert not [call for call in host.run.call_args_list if call.args[0] == "/usr/bin/chage"]
+    offboard.reconcile(access, apply=True, approved=ALICE, now=NOW + 300)  # The next run finishes it.
+    assert_still_offboarded(host)
+
+
+def test_an_unfinished_offboarding_survives_an_unban(host, capsys):
+    assert admin.main(["ban", "msty-alice", "--reason", "abuse", "--by", "mod"]) == 0
+    access = fail_to_offboard_alice(host)
+    assert admin.find("msty-alice")["state"] == "banned, offboarded"
+    assert admin.main(["unban", "msty-alice", "--by", "mod"]) == 0
+    assert "stay locked out" in capsys.readouterr().out
+    assert_offboarding_still_pending(host, access)
+
+
+def test_an_unfinished_offboarding_survives_a_timed_ban_ending(host):
+    admin.ban(admin.find("msty-alice"), "cooldown", "mod", until=NOW + 3600, keys_dir="/keys", cluster="rain")
+    access = fail_to_offboard_alice(host)
+    admin.lift_expired(now=NOW + 3600)
+    assert_offboarding_still_pending(host, access)
+
+
+def test_an_unfinished_offboarding_survives_a_misty_ban_changing_and_ending(host):
+    admin.sync_bans(misty({ALICE: {"reason": "mining"}}), apply=True)
+    access = fail_to_offboard_alice(host)
+    admin.sync_bans(misty({ALICE: {"reason": "mining and sharing"}}), apply=True)
+    assert admin.find("msty-alice")["state"] == "banned, offboarded"
+    admin.sync_bans(misty({}), apply=True)
+    assert_offboarding_still_pending(host, access)
+
+
+def test_a_ban_over_an_unfinished_offboarding_does_not_let_unban_readmit_them(host):
+    access = fail_to_offboard_alice(host)
+    admin.ban(admin.find("msty-alice"), "abuse", "mod", keys_dir="/keys", cluster="rain")
+    assert admin.unban(admin.find("msty-alice"), "mod") is False
+    assert_offboarding_still_pending(host, access)
+    assert admin.unban(admin.find("msty-alice"), "mod", force=True) is True
+    assert admin.find("msty-alice")["state"] == "active"
+
+
 def test_unban_does_not_readmit_someone_misty_offboarded(host):
     (host.path / "revoked").mkdir()
     (host.path / "revoked" / str(BOB)).touch()

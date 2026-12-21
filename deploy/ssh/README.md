@@ -78,8 +78,10 @@ command exits with an error and registration stays blocked; run it again.
 
 Lifting a ban never undoes an offboarding. If Misty offboarded the member
 before or during the ban, they stay locked out when the ban ends and
-`rain members` shows `offboarded`. `rain unban` readmits such a member only
-with `--force`, after they are active in Misty again. Revoke the
+`rain members` shows `offboarded`. That holds from the moment the offboarding
+starts, even if one of its steps failed and the timer is still retrying it.
+`rain unban` readmits such a member only with `--force`, after they are
+active in Misty again. Revoke the
 Tailscale share by hand. `/var/lib/rain/audit.log` records the ban attempt and
 its outcome, as well as unbans and kicks. Check the invoking command's stderr
 or the offboarding journal if audit storage is unavailable.

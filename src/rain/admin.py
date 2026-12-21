@@ -40,13 +40,19 @@ def marker(person):
     return data if isinstance(data, dict) else {}
 
 
+def offboarded(person, record):
+    """Whether Misty offboarded this member, with or without a ban on top."""
+    return record is not None and (record.get("kind") != "ban" or (offboard.STATE / f"{person}.done").exists())
+
+
 def state(person):
     record = marker(person)
     if record is None:
         return "active"
     if record.get("kind") != "ban":
         return "offboarded"
-    return f"banned until {stamp(record['until'])}" if record.get("until") else "banned"
+    banned = f"banned until {stamp(record['until'])}" if record.get("until") else "banned"
+    return f"{banned}, offboarded" if offboarded(person, record) else banned
 
 
 def members():
@@ -117,9 +123,7 @@ def ban(member, reason, actor, *, until=None, keys_dir, cluster, now=None):
         rain.REVOKED_DIR.mkdir(mode=0o700, exist_ok=True)
         # Block registration before attempting any cleanup.
         rain.write_json(rain.REVOKED_DIR / str(person), record)
-        offboard.revoke(SimpleNamespace(keys_dir=keys_dir, target={"cluster": cluster}), person, member["login"])
-        kick(member["login"])
-        rain.write_json(rain.REVOKED_DIR / str(person), {**record, "enforced": True})
+        enforce(member, record, keys_dir=keys_dir, cluster=cluster)
     except (OSError, rain.SyncError) as exc:
         try:
             audit("ban-failed", member, actor, error=str(exc), **details)
@@ -129,7 +133,19 @@ def ban(member, reason, actor, *, until=None, keys_dir, cluster, now=None):
     audit("ban", member, actor, **details)
 
 
+def enforce(member, record, *, keys_dir, cluster):
+    """Carry out a recorded ban. Safe to repeat after a failure."""
+    person, login = UUID(member["person_id"]), member["login"]
+    access = SimpleNamespace(keys_dir=keys_dir, target={"cluster": cluster})
+    offboard.lock_out(access, login)
+    # Slurm refuses to remove an association that still has jobs, so cancel them first.
+    kick(login)
+    offboard.remove_associations(access, login)
+    rain.write_json(rain.REVOKED_DIR / str(person), {**record, "enforced": True})
+
+
 def unban(member, actor, *, force=False):
+    """Lift a ban. Return whether the member can register again."""
     person = UUID(member["person_id"])
     record = marker(person)
     if record is None:
@@ -139,10 +155,17 @@ def unban(member, actor, *, force=False):
             f"{member['login']} was offboarded because Misty marked them inactive; "
             "reactivate them in Misty, then repeat with --force"
         )
+    if offboarded(person, record) and not force:
+        # Only the ban ends. Leave the offboarding marker, the expired login and the
+        # completion record as Misty's offboarding left them.
+        rain.write_json(rain.REVOKED_DIR / str(person), {})
+        audit("unban", member, actor, offboarded=True)
+        return False
     rain.run("/usr/bin/chage", "--expiredate", "-1", "--", member["login"])
     (offboard.STATE / f"{person}.done").unlink(missing_ok=True)
     (rain.REVOKED_DIR / str(person)).unlink()
     audit("unban", member, actor)
+    return True
 
 
 def lift_expired(now=None):
@@ -170,10 +193,15 @@ def sync_bans(access, *, apply=False):
             theirs, record = reported[row["login"]], marker(UUID(row["person_id"]))
             ours = record is not None and record.get("actor") == MISTY
             until = int(theirs.expires_at.timestamp()) if theirs.expires_at else None
+            unfinished = record is not None and record.get("kind") == "ban" and not record.get("enforced")
             # Host bans and offboarding stay as they are, whatever Misty reports.
             if theirs.banned and (record is None or (ours and (
-                    not record.get("enforced") or (record["reason"], record["until"]) != (theirs.reason, until)))):
+                    unfinished or (record["reason"], record["until"]) != (theirs.reason, until)))):
                 change = f"banned by Misty: {theirs.reason}"
+            elif theirs.banned and unfinished:
+                # A host ban that failed part-way must not shield the member from Misty's.
+                # Finish it as the host admin's ban, so only they lift it.
+                change = f"unfinished ban by {record['actor']} completed, as Misty reports one too"
             elif ours and not theirs.banned:
                 change = "Misty ban lifted"
             else:
@@ -182,7 +210,11 @@ def sync_bans(access, *, apply=False):
                 print(f"{row['login']}: pending, {change}")
                 continue
             try:
-                if theirs.banned:
+                if theirs.banned and not ours and unfinished:
+                    enforce(row, record, keys_dir=access.keys_dir, cluster=access.target["cluster"])
+                    audit("ban", row, record["actor"], reason=record["reason"], until=record["until"],
+                          finished_by=MISTY)
+                elif theirs.banned:
                     ban(row, theirs.reason, MISTY, until=until, keys_dir=access.keys_dir,
                         cluster=access.target["cluster"])
                 else:
@@ -276,8 +308,11 @@ def main(argv=None):
                         cluster=os.environ.get("SLURM_CLUSTER", "rain"))
                     print("Revoke their Tailscale share: Machines → utmist → Share.")
                 elif args.command == "unban":
-                    unban(member, args.by, force=args.force)
-                    print(f"{member['login']} can register a key again at the portal.")
+                    if unban(member, args.by, force=args.force):
+                        print(f"{member['login']} can register a key again at the portal.")
+                    else:
+                        print(f"{member['login']}: ban lifted, but Misty offboarded them, so they stay "
+                              "locked out. Reactivate them in Misty, then repeat with --force.")
                 else:
                     audit("kick", member, args.by, reason=args.reason)
                     kick(member["login"])

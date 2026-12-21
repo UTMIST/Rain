@@ -71,8 +71,15 @@ rain unban LOGIN
 
 A ban does not change the member's Misty account. It blocks registration until
 `rain unban`, after which the member registers a key again. A ban with `--for`
-is lifted by the offboarding timer within five minutes of its end. `rain unban`
-refuses a member Misty offboarded unless you add `--force`. Revoke the
+is lifted by the offboarding timer within five minutes of its end. A ban
+removes the member's keys and expires the login, then cancels their jobs and
+ends their sessions, then removes the Slurm association. If a step fails, the
+command exits with an error and registration stays blocked; run it again.
+
+Lifting a ban never undoes an offboarding. If Misty offboarded the member
+before or during the ban, they stay locked out when the ban ends and
+`rain members` shows `offboarded`. `rain unban` readmits such a member only
+with `--force`, after they are active in Misty again. Revoke the
 Tailscale share by hand. `/var/lib/rain/audit.log` records the ban attempt and
 its outcome, as well as unbans and kicks. Check the invoking command's stderr
 or the offboarding journal if audit storage is unavailable.
@@ -83,7 +90,9 @@ scope and set `MISTY_COMPUTE_BANS=1` in `/etc/misty-slurm-sync/sync.env`. The
 offboarding timer then applies a Misty ban within five minutes, the same way
 `rain ban` does, and the portal refuses a banned person's registration. Only
 Misty lifts a Misty ban. `rain unban` on one is undone at the next sync. Misty
-never lifts a ban made with `rain ban`. Run `rain-offboard` without `--apply`
+never lifts a ban made with `rain ban`. If a `rain ban` failed part-way and
+Misty reports a ban for the same member, the timer finishes the host ban, and
+it stays the host admin's to lift. Run `rain-offboard` without `--apply`
 to list the Misty bans it would apply or lift.
 
 Rain records each member's email and name in `/var/lib/rain/members/` when

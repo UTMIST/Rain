@@ -39,9 +39,8 @@ def save(path, data):
     os.replace(file.name, path)
 
 
-def revoke(access, person, login):
-    # Keep this durable guard through partial failures and subsequent roster syncs.
-    (rain.REVOKED_DIR / str(person)).touch(mode=0o600)
+def lock_out(access, login):
+    """Expire the login and remove its keys, so the member cannot come back in."""
     rain.run("/usr/sbin/usermod", "--expiredate", "1970-01-02", "--", login)
     with rain.key_directory(access.keys_dir) as directory:
         try:
@@ -49,6 +48,10 @@ def revoke(access, person, login):
         except FileNotFoundError:
             pass
         os.fsync(directory)
+
+
+def remove_associations(access, login):
+    """Remove the login's Slurm associations. Slurm refuses while the login has jobs."""
     cluster = access.target["cluster"]
     query = (rain.SACCTMGR, "-nP", "show", "assoc", "where", f"User={login}",
              f"Cluster={cluster}", "format=Account%32")
@@ -62,6 +65,13 @@ def revoke(access, person, login):
                      f"Cluster={cluster}", f"Account={account}")
         if rain.run(*query).strip():
             raise rain.SyncError("Slurm association removal is incomplete")
+
+
+def revoke(access, person, login):
+    # Keep this durable guard through partial failures and subsequent roster syncs.
+    (rain.REVOKED_DIR / str(person)).touch(mode=0o600)
+    lock_out(access, login)
+    remove_associations(access, login)
     print(f"{login}: login expired, keys removed, compute association absent. Review jobs, sessions and machine share.")
 
 

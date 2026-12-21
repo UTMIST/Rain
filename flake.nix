@@ -78,6 +78,14 @@
               # Rain manages host identities and Slurm accounts, so those tools
               # come from the host via the portable profile's bind mounts.
               { object = "/usr/bin"; symlink = "/bin"; }
+            ] ++ map (mount: { object = "/dev/null"; symlink = "${mount}/.keep"; }) [
+              "/usr"
+              "/sbin"
+              "/lib"
+              "/lib64"
+              "/home"
+              "/srv/rain-homes"
+              "/var/lib/rain"
             ];
           };
         in {

@@ -41,8 +41,15 @@ DEPLOY_SCRIPT_TARGET="/usr/local/bin/rain-deploy"
 DEPLOY_SERVICE_TARGET="/etc/systemd/system/rain-deploy.service"
 DEPLOY_TIMER_TARGET="/etc/systemd/system/rain-deploy.timer"
 DEPLOYED_COMMIT_FILE="/var/lib/rain/deployed-commit"
+KEY_STORE_CONFIG="/var/lib/rain/portable-key-store"
+IMAGE_KEYS_DIR="/var/lib/rain/keys"
+key_store_units=(rain-registration@.service rain-offboard.service)
 host_files=("${SOURCE_CONFIG}" "${DEPLOYED_COMMIT_FILE}" "${ADMIN_COMMAND_TARGET}"
-            "${DEPLOY_SCRIPT_TARGET}" "${DEPLOY_SERVICE_TARGET}" "${DEPLOY_TIMER_TARGET}")
+            "${DEPLOY_SCRIPT_TARGET}" "${DEPLOY_SERVICE_TARGET}" "${DEPLOY_TIMER_TARGET}"
+            "${KEY_STORE_CONFIG}")
+for unit in "${key_store_units[@]}"; do
+  host_files+=("/etc/systemd/system/${unit}.d/50-${unit}-key-store.conf")
+done
 AUTO_UPDATE=0
 
 usage() {
@@ -225,9 +232,8 @@ fi
 
 if [[ -z "${KEYS_DIR}" && -r "${CONFIG_DIR}/sync.env" ]]; then
   env_keys_dir="$(
-    awk -F= '/^[[:space:]]*RAIN_KEYS_DIR[[:space:]]*=/{
-      val=$2
-      sub(/[[:space:]]*#.*/, "", val)
+    awk '/^[[:space:]]*RAIN_KEYS_DIR[[:space:]]*=/{
+      val=substr($0, index($0, "=")+1)
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
       gsub(/^["'\'']|["'\'']$/, "", val)
       print val
@@ -237,7 +243,11 @@ if [[ -z "${KEYS_DIR}" && -r "${CONFIG_DIR}/sync.env" ]]; then
     KEYS_DIR="${env_keys_dir}"
   fi
 fi
-KEYS_DIR="${KEYS_DIR:-/var/lib/rain/keys}"
+KEYS_DIR="${KEYS_DIR:-${IMAGE_KEYS_DIR}}"
+if [[ ! "${KEYS_DIR}" =~ ^/[a-zA-Z0-9_./+-]+$ ]]; then
+  echo "ERROR: managed SSH key path contains unsupported characters: ${KEYS_DIR}" >&2
+  exit 1
+fi
 KEYS_DIR="${KEYS_DIR%/}"
 
 echo "--> Checking managed SSH policy and key store..."
@@ -245,6 +255,13 @@ echo "--> Checking managed SSH policy and key store..."
 
 echo "--> Installing portable service image and host integration..."
 install -d -m 0755 /var/lib/portables /var/lib/rain
+if [[ -L "${IMAGE_KEYS_DIR}" ]]; then
+  echo "ERROR: portable SSH key mount point must not be a symlink: ${IMAGE_KEYS_DIR}" >&2
+  exit 1
+fi
+if [[ ! -d "${IMAGE_KEYS_DIR}" ]]; then
+  install -d -m 0755 "${IMAGE_KEYS_DIR}"
+fi
 install -d -m 0700 "${CONFIG_DIR}"
 install -d -m 0755 "$(dirname "${PROFILE_TARGET}")"
 install -m 0644 "${IMAGE_PATH}" "${IMAGE_TARGET}.next"
@@ -289,6 +306,20 @@ trap 'exit 1' HUP INT TERM
 detach_image
 mv -fT "${IMAGE_TARGET}.next" "${IMAGE_TARGET}"
 install -m 0644 "${SRC_DIR}/deploy/portable-profile.conf" "${PROFILE_TARGET}"
+for unit in "${key_store_units[@]}"; do
+  drop_in_dir="/etc/systemd/system/${unit}.d"
+  install -d -m 0755 "${drop_in_dir}"
+  drop_in="${drop_in_dir}/50-${unit}-key-store.conf"
+  {
+    printf '[Unit]\nRequiresMountsFor=%s\n[Service]\nUnsetEnvironment=RAIN_KEYS_DIR\n' "${KEYS_DIR}"
+    if [[ "${KEYS_DIR}" != "${IMAGE_KEYS_DIR}" ]]; then
+      printf 'BindPaths=%s:%s:norbind\n' "${KEYS_DIR}" "${IMAGE_KEYS_DIR}"
+    fi
+  } > "${drop_in}.tmp"
+  mv -fT -- "${drop_in}.tmp" "${drop_in}"
+done
+printf '%s\n' "${KEYS_DIR}" > "${KEY_STORE_CONFIG}.tmp"
+mv -fT -- "${KEY_STORE_CONFIG}.tmp" "${KEY_STORE_CONFIG}"
 echo "--> Attaching portable service..."
 portablectl attach --profile "${PORTABLE_PROFILE}" --enable "${IMAGE_TARGET}"
 if [[ "${NO_RESTART}" != 1 ]]; then

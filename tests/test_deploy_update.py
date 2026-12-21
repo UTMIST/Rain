@@ -28,7 +28,8 @@ def test_update_source_health_and_rollback(tmp_path):
         "id": "echo 0",
         "getent": "exit 0",
         "hostname": "echo rain-test",
-        "check-ssh": 'test ! -e "$HOST/unsafe-ssh"',
+        "check-ssh": 'test ! -e "$HOST/unsafe-ssh"; printf "%s\\n" "$2" > "$HOST/checked-store"',
+        "systemd-run": 'printf "%s\\n" "$@"',
         "git": """
             [[ "$1" == -C && "$2" == "$HOST/reviewed checkout" ]]
             shift 2
@@ -73,6 +74,12 @@ def test_update_source_health_and_rollback(tmp_path):
     config = tmp_path / "etc/rain-deploy.conf"
     image = tmp_path / "var/lib/portables/rain.raw"
     marker = tmp_path / "var/lib/rain/deployed-commit"
+    config_env = tmp_path / "etc/misty-slurm-sync/sync.env"
+    key_store_config = tmp_path / "var/lib/rain/portable-key-store"
+    image_keys_dir = tmp_path / "var/lib/rain/keys"
+    offboard_host = tmp_path / "usr/local/bin/rain-offboard"
+    drop_ins = [tmp_path / f"etc/systemd/system/{unit}.d/50-{unit}-key-store.conf"
+                for unit in ("rain-registration@.service", "rain-offboard.service")]
     installed = tmp_path / "usr/local/bin/rain-deploy"
     origin = tmp_path / "origin"
     revision = tmp_path / "revision"
@@ -89,12 +96,19 @@ def test_update_source_health_and_rollback(tmp_path):
     result = run(installer, REPO_URL=source, REPO_BRANCH="reviewed", SRC_DIR=str(checkout))
     assert result.returncode == 0, result.stderr
     assert config.stat().st_mode & 0o777 == 0o600
+    assert image_keys_dir.is_dir()
+    assert key_store_config.read_text().strip() == str(image_keys_dir)
+    assert all("BindPaths=" not in drop_in.read_text() for drop_in in drop_ins)
 
+    keys_dir = tmp_path / "srv/rain-keys"
+    config_env.write_text(f'RAIN_KEYS_DIR="{keys_dir}/"\n')
     revision.write_text("bad\n")
     result = run(installed, "--auto")
     assert result.returncode != 0 and "Restoring" in result.stderr
     assert image.read_text() == marker.read_text() == "old\n"
     assert active.exists()
+    assert key_store_config.read_text().strip() == str(image_keys_dir)
+    assert all("BindPaths=" not in drop_in.read_text() for drop_in in drop_ins)
 
     revision.write_text("new\n")
     (tmp_path / "unsafe-ssh").touch()
@@ -104,17 +118,34 @@ def test_update_source_health_and_rollback(tmp_path):
     result = run(installed, "--auto")
     assert result.returncode == 0, result.stderr
     assert image.read_text() == marker.read_text() == "new\n"
+    assert (tmp_path / "checked-store").read_text().strip() == str(keys_dir)
+    assert key_store_config.read_text().strip() == str(keys_dir)
+    binding = f"BindPaths={keys_dir}:{image_keys_dir}:norbind"
+    for drop_in in drop_ins:
+        assert drop_in.read_text().splitlines() == [
+            "[Unit]", f"RequiresMountsFor={keys_dir}", "[Service]",
+            "UnsetEnvironment=RAIN_KEYS_DIR", binding,
+        ]
+    wrapper = offboard_host.read_text().replace("/var/lib/", f"{tmp_path}/var/lib/")
+    result = run("-c", wrapper)
+    assert result.returncode == 0, result.stderr
+    assert binding in result.stdout.splitlines()
+    assert "UnsetEnvironment=RAIN_KEYS_DIR" in result.stdout.splitlines()
 
     active.unlink()
     result = run(installed, "--auto")
     assert result.returncode == 0, result.stderr
     assert active.exists()
 
+    config_env.write_text("")
     revision.write_text("interrupt\n")
     assert run(installed, "--auto").returncode < 0
+    assert key_store_config.read_text().strip() == str(image_keys_dir)
     origin.write_text("https://different.example/rain.git")
     (tmp_path / "fetched").unlink()
     assert run(installed, "--auto").returncode != 0
     assert not (tmp_path / "fetched").exists()
     assert image.read_text() == marker.read_text() == "new\n"
     assert active.exists()
+    assert key_store_config.read_text().strip() == str(keys_dir)
+    assert all(binding in drop_in.read_text().splitlines() for drop_in in drop_ins)

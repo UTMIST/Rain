@@ -13,7 +13,9 @@ members' SSH files. Each registration preserves previously registered devices.
    root-owned with mode 0644. If ownership or permissions are unsafe, set the
    store aside and rebuild from owner-confirmed keys. Changing permissions
    alone cannot establish who added a key. For a custom store, set `RAIN_KEYS_DIR` in
-   `sync.env` before deploying.
+   `sync.env` before deploying. Use an absolute path with only letters, digits,
+   `/`, `.`, `_`, `+`, and `-`. Deployment mounts that store at
+   `/var/lib/rain/keys` inside the portable services; redeploy after changing it.
 2. Add the Rain `Match User msty-*` block from [rain.conf](rain.conf) to
    `/etc/ssh/sshd_config`, using the configured key directory if it differs
    from the default.

@@ -40,13 +40,13 @@ cat "$HOME/.ssh/id_ed25519.pub"
 
 #### UTMIST compute terms and conditions
 
-**Keep your login personal.** Use your own Misty account and register only keys you control. Keep your verification code and private key to yourself. Adding a key leaves your other registered keys in place.
+**Account Security:** You agree to take steps to keep your account reasonably secur. Only you and your agents may use your account. You agree to not let anybody else use your account, as they could use the platform maliciously. You agree not to use other people's accounts as that has security and fairness implications.
 
-**Share the machine.** Use the SSH shell to prepare and submit jobs. Run compute work through Slurm and stay within your allocation. Don’t bypass limits, interfere with other members’ jobs or access their files without permission.
+**Responsible Compute Sharing:** You share the machine with other club members. You agree to use slurm for all CPU and GPU tasks beyond housekeeping chores. You agree to not attempt privilage escalation, and not attempt to maliciously or otherwise interfere with other users and other user's jobs. You agree to use the compute platform for its intended purpose, which is research and engineering projects related to the UTMIST club. Mining cryptocurrency is not permitted.
 
-**Know what gets recorded.** Rain links your Misty identity and verified email to your compute login. It stores your public keys and the name you enter. Job telemetry includes your username and job name. Admins can review resource use and can access anything stored on the machine. Keep passwords and API tokens out of job names.
+**Monitoring and Privacy:** You agree to your use of the compute platform be monitored by the compute team. Compute team members might inspect your files and job and might interfere with your jobs if necessary for platform maintainance. Your jobs names and allocation use is logged and you should assume this information to be publically accessible. Compute team will attempt to maintain your privacy and keep your work uninterrupted, but you should not rely on this assumption. You could be banned without warning if malicious activity is noticed. If this happens, you may appeal for backups of your data and unban later.
 
-**Plan for access to end.** Admins can cancel jobs, end sessions or suspend access. If your Misty account becomes inactive, Rain can disable your login and remove your keys and Slurm access. Offboarding keeps your home directory and job history. Keep your own copy of important work.
+**Security Assumptions**: The compute platform is an insecure environment and information stored on it could be leaked if the compute platform is breached. You are to not keep any personal information, unencrypted keys, high value API tokens, or otherwise important information on the compute platform.
 
 ### 3. Connect with SSH
 

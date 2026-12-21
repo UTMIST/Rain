@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run Rain's offboard checker from the portable service image on the host.
+IMAGE=/var/lib/portables/rain.raw
+exec systemd-run --wait --pipe --collect \
+  -p RootImage="${IMAGE}" \
+  -p MountAPIVFS=yes \
+  -p PrivateTmp=yes \
+  -p NoNewPrivileges=yes \
+  -p ProtectSystem=strict \
+  -p ProtectHome=yes \
+  -p EnvironmentFile=-/etc/misty-slurm-sync/sync.env \
+  -p BindPaths=/etc \
+  -p BindPaths=/var/lib/rain \
+  -p 'BindReadOnlyPaths=/run /usr -/bin -/sbin -/lib -/lib64' \
+  /opt/rain/bin/rain-offboard "$@"

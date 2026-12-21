@@ -6,7 +6,7 @@
   outputs = { self, nixpkgs }:
     let
       forLinux = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
-      inherit (builtins.fromTOML (builtins.readFile ./pyproject.toml)) project;
+      project = builtins.fromTOML (builtins.readFile ./pyproject.toml);
     in
     {
       packages = forLinux (system:
@@ -15,14 +15,15 @@
           python = pkgs.python3;
           pythonSources = pkgs.lib.fileset.fileFilter (file: file.hasExt "py");
           rain = python.pkgs.buildPythonApplication {
-            pname = project.name;
-            inherit (project) version;
+            pname = project.project.name;
+            version = project.project.version;
             pyproject = true;
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
                 ./pyproject.toml
                 ./README.md
+                ./deploy
                 (pythonSources ./src)
                 ./src/rain/ultrasonic-cleaner.png
                 ./src/rain/templates
@@ -35,6 +36,7 @@
             pythonImportsCheck = [ "rain" "rain.web" ];
             doInstallCheck = true;
             nativeInstallCheckInputs = with python.pkgs; [ pytestCheckHook httpx ];
+            # Contract tests require external host tools.
             disabledTestPaths = [ "tests/test_contract.py" ];
             postCheck = ''
               "$out/bin/rain" --help
@@ -42,7 +44,46 @@
             '';
             meta.mainProgram = "rain";
           };
-        in { inherit rain; default = rain; });
+
+          # systemd reads EnvironmentFile= from the host before entering the
+          # image, so the units can keep their host-side config paths.
+
+          portableUnits = {
+            "rain.service" = ./deploy/rain.service;
+            "rain-web.service" = ./deploy/rain-web.service;
+            "rain-registration.socket" = ./deploy/rain-registration.socket;
+            "rain-registration@.service" = "${./deploy}/rain-registration@.service";
+            "rain-offboard.service" = ./deploy/rain-offboard.service;
+            "rain-offboard.timer" = ./deploy/rain-offboard.timer;
+          };
+
+          portable = pkgs.portableService {
+            pname = "rain";
+            inherit (rain) version;
+            description = project.project.description;
+            homepage = "https://github.com/UTMIST/rain";
+            # Nix sanitizes '@' in derivation names, but portablectl needs the
+            # real template filename. Keep the derivation path sanitized and
+            # override only the name used by portableService.
+            units = pkgs.lib.attrValues (pkgs.lib.mapAttrs
+              (name: path:
+                (pkgs.writeText (pkgs.lib.replaceStrings [ "@" ] [ "-" ] name)
+                  (builtins.readFile path)) // { inherit name; })
+              portableUnits);
+            symlinks = [
+              { object = "${rain}/bin/rain"; symlink = "/opt/rain/bin/rain-sync"; }
+              { object = "${rain}/bin/rain-web"; symlink = "/opt/rain/bin/rain-web"; }
+              { object = "${rain}/bin/rain-registration"; symlink = "/opt/rain/bin/rain-registration"; }
+              { object = "${rain}/bin/rain-offboard"; symlink = "/opt/rain/bin/rain-offboard"; }
+              # Rain manages host identities and Slurm accounts, so those tools
+              # come from the host via the portable profile's bind mounts.
+              { object = "/usr/bin"; symlink = "/bin"; }
+            ];
+          };
+        in {
+          inherit rain portable;
+          default = portable;
+        });
 
       checks = forLinux (system: { inherit (self.packages.${system}) rain; });
 

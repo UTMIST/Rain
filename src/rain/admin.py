@@ -219,22 +219,6 @@ def table(headers, rows):
         print("  ".join(str(cell).ljust(width) for cell, width in zip(row, widths)).rstrip())
 
 
-def import_people(path):
-    """Fill in missing names and emails from a Misty directory export."""
-    people = {str(person): person for person in rain.parse_roster(Path(path).read_bytes())}
-    filled = 0
-    with rain.provisioning_lock():
-        for row in members():
-            person = people.get(row["person_id"])
-            if person is None or (row["email"] and row["name"]):
-                continue
-            known = rain.read_member(person)
-            rain.record_member(person, row["login"], row["email"] or person.email, row["name"] or person.name,
-                               now=known.get("last_registered") or 0)
-            filled += 1
-    print(f"filled in {filled} of {len(members())} members")
-
-
 def parse_until(value, now):
     match = DURATION.fullmatch(value)
     if not match:
@@ -248,8 +232,6 @@ def main(argv=None):
     show = commands.add_parser("members", help="list members, or look one up by login, Misty UUID or email")
     show.add_argument("member", nargs="?")
     show.add_argument("--json", action="store_true")
-    show.add_argument("--import", dest="source", metavar="PEOPLE.json",
-                      help="fill in missing names and emails from a Misty people export")
     used = commands.add_parser("usage", help="jobs and CPU, GPU and Tenstorrent hours per member")
     used.add_argument("member", nargs="?")
     used.add_argument("--since", default="now-30days", help="sacct start time (default: 30 days ago)")
@@ -269,9 +251,7 @@ def main(argv=None):
     if getattr(args, "by", None) == MISTY:
         parser.error(f"--by {MISTY} is reserved for bans Misty reports")
     try:
-        if args.command == "members" and args.source:
-            import_people(args.source)
-        elif args.command == "members":
+        if args.command == "members":
             rows = [find(args.member)] if args.member else members()
             if args.json:
                 print(json.dumps(rows, indent=2))

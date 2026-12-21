@@ -153,17 +153,6 @@ def test_usage_totals_hours_per_member():
         assert admin.usage("now-30days") == {"msty-alice": {"jobs": 2, "cpu": 5.0, "gpu": 1.0, "tt": 0.0}}
 
 
-def test_import_fills_in_only_missing_details(host):
-    export = host.path / "people.json"
-    export.write_text(json.dumps([
-        {"id": str(ALICE), "active": True, "display_name": "Other", "primary_email": "other@example.org"},
-        {"id": str(BOB), "active": True, "display_name": "Bob B", "primary_email": "bob@example.org"},
-    ]))
-    admin.import_people(export)
-    assert admin.find("msty-alice")["email"] == "Alice@Example.org"
-    assert admin.find("bob@example.org")["name"] == "Bob B"
-
-
 def test_command_line_reports_unknown_members(host, capsys):
     assert admin.main(["ban", "msty-nobody", "--reason", "x"]) == 1
     assert "0 managed members" in capsys.readouterr().err

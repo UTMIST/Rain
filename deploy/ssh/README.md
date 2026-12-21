@@ -103,5 +103,7 @@ never lifts a ban made with `rain ban`. Run `rain-offboard` without `--apply`
 to list the Misty bans it would apply or lift.
 
 Rain records each member's email and name in `/var/lib/rain/members/` when
-they register a key. For logins created before that, export the people from
-Misty's directory (`GET /people`) and run `rain members --import PEOPLE.json`.
+they register a key. Existing logins without a record are populated when their
+owner registers a key again; `rain members` has no import option. To check for
+missing metadata, run `rain members` and coordinate a fresh key registration
+with the affected member through the portal.

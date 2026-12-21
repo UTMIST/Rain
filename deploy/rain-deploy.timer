@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for Rain updates from GitHub
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+Unit=rain-deploy.service
+
+[Install]
+WantedBy=timers.target

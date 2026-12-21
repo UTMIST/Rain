@@ -1,0 +1,10 @@
+[Unit]
+Description=Deploy Rain updates from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/local/bin/rain-deploy --auto
+TimeoutStartSec=30min

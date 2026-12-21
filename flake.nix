@@ -35,7 +35,7 @@
             dependencies = with python.pkgs; [ fastapi jinja2 pydantic python-multipart uvicorn ];
             pythonImportsCheck = [ "rain" "rain.web" ];
             doInstallCheck = true;
-            nativeInstallCheckInputs = with python.pkgs; [ pytestCheckHook httpx ];
+            nativeInstallCheckInputs = with python.pkgs; [ pytestCheckHook httpx pkgs.util-linux ];
             # Contract tests require external host tools.
             disabledTestPaths = [ "tests/test_contract.py" ];
             postCheck = ''

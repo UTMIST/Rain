@@ -68,6 +68,22 @@ Use your `msty-…` username for `YOUR_LOGIN` and your private filename for `YOU
 
 Run `whoami` to check your compute username. Use [Slurm](https://slurm.schedmd.com/quickstart.html) to submit jobs and `exit` to disconnect.
 
+### How do I request a Tenstorrent allocation?
+
+From your compute SSH session, run this command to request one Tenstorrent board and start an interactive shell:
+
+```sh
+srun -p tt --gres=tt:1 -c 2 --mem=4G --time=01:00:00 --pty bash
+```
+
+Note that you can request up to 4 boards with `--gres=tt:4`. Once the shell starts, activate the Tenstorrent software environment:
+
+```sh
+source /opt/rain-tt-runtime/ttnn-0.66.0/bin/activate
+```
+
+Run `exit` to leave the shell and release the allocation. Use `sinfo -p tt` to check the partition and `squeue -u "$USER"` to see your queued or running jobs. If Slurm reports that your account is not permitted to use the partition, ask the compute team for help on discord.
+
 ### Where can I find my compute username again?
 
 Look for the `User msty-…` line in your saved SSH config, or run `whoami` in an open compute session. If you have neither, open [private registration](https://utmist.tail459b5e.ts.net/) with Tailscale connected and verify the same Misty email with the same public key. The confirmation page shows your username again.

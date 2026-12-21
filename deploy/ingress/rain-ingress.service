@@ -1,0 +1,12 @@
+[Unit]
+Description=Restrict Rain member traffic to compute services
+After=nftables.service
+Before=ssh.service tailscaled.service network-pre.target
+Wants=network-pre.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rain-ingress
+ExecReload=/usr/local/sbin/rain-ingress
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

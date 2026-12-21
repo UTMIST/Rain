@@ -106,7 +106,7 @@ class LocalUserProvisioningTests(unittest.TestCase):
         sync.add_local_user("msty-testuser", ACTIVE)
         mock_run.assert_called_once_with(
             "/usr/sbin/useradd",
-            "-m",
+            "-M",
             "-U",
             "-l",
             "-d",
@@ -201,6 +201,39 @@ class SshKeyTests(unittest.TestCase):
                 sync.save_ssh_key(NAME, TEST_ED25519_KEY, directory)
 
 
+class SharedHomeTests(unittest.TestCase):
+    def link(self, mounts):
+        entry = SimpleNamespace(pw_uid=30000, pw_gid=30000)
+        commands = ["", mounts]
+        with (
+            patch.object(sync.pwd, "getpwnam", return_value=entry),
+            patch.object(sync.grp, "getgrnam", return_value=SimpleNamespace(gr_gid=64031)),
+            patch.object(sync, "run", side_effect=commands) as run,
+            patch.object(sync.os, "lstat", side_effect=FileNotFoundError),
+            patch.object(sync.os, "symlink") as symlink,
+        ):
+            try:
+                sync.ensure_shared_home("msty-testuser")
+            finally:
+                self.create = run.call_args_list[0].args
+        return symlink
+
+    def test_creates_the_home_as_the_member_and_links_it(self):
+        symlink = self.link("systemd-1 autofs\n192.168.240.2:/srv/rain-homes nfs4\n")
+        self.assertEqual(
+            self.create[:4],
+            ("/usr/bin/setpriv", "--reuid=30000", "--regid=64031", "--groups=30000"),
+        )
+        symlink.assert_called_once_with(
+            "/srv/rain-homes/msty-testuser", Path("/home/msty-testuser")
+        )
+
+    def test_refuses_a_local_fallback_when_the_share_is_not_mounted(self):
+        for mounts in ("", "systemd-1 autofs\n", "192.168.240.9:/srv/rain-homes nfs4\n"):
+            with self.subTest(mounts=mounts), self.assertRaises(sync.SyncError):
+                self.link(mounts)
+
+
 class ReconciliationTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -211,6 +244,9 @@ class ReconciliationTests(unittest.TestCase):
         passwd = patch.object(sync.pwd, "getpwall", return_value=[])
         self.passwd = passwd.start()
         self.addCleanup(passwd.stop)
+        shared_home = patch.object(sync, "ensure_shared_home")
+        self.shared_home = shared_home.start()
+        self.addCleanup(shared_home.stop)
 
     @patch.object(sync, "add_local_user")
     @patch.object(sync, "local_user_exists", return_value=False)
@@ -219,12 +255,14 @@ class ReconciliationTests(unittest.TestCase):
         run.side_effect = ["|\n", "root|Administrator\n"]
         self.assertTrue(sync.reconcile([ACTIVE], "rain", "misty-staging", dry_run=True))
         add_local.assert_not_called()
+        self.shared_home.assert_not_called()
         self.assertEqual(run.call_count, 2)
 
         run.reset_mock(side_effect=True)
         run.side_effect = ["|\n", "root|Administrator\n", ""]
         self.assertTrue(sync.reconcile([ACTIVE], "rain", "misty-staging"))
         add_local.assert_called_once_with(NAME, ACTIVE)
+        self.shared_home.assert_called_once_with(NAME)
         run.assert_called_with(
             sync.SACCTMGR,
             "-i",

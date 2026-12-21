@@ -1,0 +1,3 @@
+#!/bin/sh
+# The Tenstorrent task prolog is only relevant on utmist-tt.
+exit 0

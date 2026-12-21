@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep the Rain LDAP identity mirror current
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+Unit=rain-directory-sync.service
+
+[Install]
+WantedBy=timers.target

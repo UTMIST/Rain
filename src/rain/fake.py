@@ -171,7 +171,7 @@ class FakeCluster:
             self._emit(f"[FAKE SLURM]  sacctmgr -i add user {login} Cluster={cluster} Account={account}")
         return login
 
-    def register_key(self, person, name, cluster, account, key, keys_dir):
+    def register_key(self, person, name, cluster, account, key, keys_dir, email=None):
         login = self.provision_login(person, name, cluster, account)
         self.save_ssh_key(login, key, keys_dir)
         return login

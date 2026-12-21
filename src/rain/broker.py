@@ -2,6 +2,7 @@
 
 from ipaddress import ip_address
 import json
+import logging
 import os
 import socket
 import sys
@@ -47,6 +48,7 @@ def configured_registration():
                     os.environ.get("MISTY_ENVIRONMENT", DEFAULT_ENVIRONMENT)),
         os.environ.get("SLURM_CLUSTER", DEFAULT_CLUSTER), os.environ.get("SLURM_ACCOUNT", DEFAULT_ACCOUNT),
         os.environ.get("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR),
+        bans=os.environ.get("MISTY_COMPUTE_BANS") == "1",
     )
 
 
@@ -92,4 +94,5 @@ class BrokerClient:
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
     serve_one(configured_registration(), sys.stdin.buffer, sys.stdout.buffer)

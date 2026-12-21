@@ -154,7 +154,9 @@ def test_update_source_health_and_rollback(tmp_path):
 
 def test_host_rain_command_runs_only_member_commands(tmp_path):
     stub = tmp_path / "systemd-run"
-    stub.write_text(f"#!{shutil.which('bash')}\nprintf '%s\\n' \"$@\" > \"$CALLED\"\n")
+    stub.write_text(f"#!{shutil.which('bash')}\n"
+                    'if [[ "$1" == --help ]]; then echo "$SYSTEMD_HELP"; exit; fi\n'
+                    "printf '%s\\n' \"$@\" > \"$CALLED\"\n")
     stub.chmod(0o755)
     called = tmp_path / "called"
     store = tmp_path / "var/lib/rain/portable-key-store"
@@ -163,10 +165,10 @@ def test_host_rain_command_runs_only_member_commands(tmp_path):
     wrapper = (DEPLOY / "rain-admin-host").read_text().replace(
         "KEY_STORE_CONFIG=/var/lib/", f"KEY_STORE_CONFIG={tmp_path}/var/lib/")
 
-    def run(*args):
+    def run(*args, help_text="  --pipe  Use pipes"):
         return subprocess.run(
             ["bash", "-c", wrapper, "rain", *args], capture_output=True, text=True,
-            env={**os.environ, "CALLED": str(called), "SUDO_USER": "mod",
+            env={**os.environ, "CALLED": str(called), "SUDO_USER": "mod", "SYSTEMD_HELP": help_text,
                  "PATH": f"{tmp_path}:{os.environ['PATH']}"})
 
     result = run("ban", "msty-alice", "--reason", "two words")
@@ -177,11 +179,21 @@ def test_host_rain_command_runs_only_member_commands(tmp_path):
     assert "UnsetEnvironment=RAIN_KEYS_DIR" in args
     assert not any(arg.startswith("BindPaths=") and "keys" in arg for arg in args)
 
+    # systemd would expand these from sync.env. Older systemd needs each $ doubled.
+    reason = "ran ${XMRIG}; used $KEY and $"
+    assert run("ban", "msty-alice", "--reason", reason).returncode == 0
+    args = called.read_text().splitlines()
+    assert args[-1] == "ran $${XMRIG}; used $$KEY and $$" and "--expand-environment=no" not in args
+    newer = "  --expand-environment=BOOL  Control expansion"
+    assert run("ban", "msty-alice", "--reason", reason, help_text=newer).returncode == 0
+    args = called.read_text().splitlines()
+    assert args[-1] == reason and "--expand-environment=no" in args
+
     # A custom store is mounted where the image expects the keys.
     store.write_text("/srv/rain-keys\n")
     assert run("unban", "msty-alice").returncode == 0
     assert "BindPaths=/srv/rain-keys:/var/lib/rain/keys:norbind" in called.read_text().splitlines()
-    store.write_text("/srv/rain keys; rm\n")
+    store.write_text("/srv/rain keys; echo\n")
     called.unlink()
     assert run("kick", "msty-alice", "--reason", "x").returncode == 1
 

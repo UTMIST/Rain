@@ -25,7 +25,17 @@ key_store_options=(-p "RequiresMountsFor=${keys_dir}" -p UnsetEnvironment=RAIN_K
 if [[ "${keys_dir}" != "${IMAGE_KEYS_DIR}" ]]; then
   key_store_options+=(-p "BindPaths=${keys_dir}:${IMAGE_KEYS_DIR}:norbind")
 fi
-exec systemd-run --quiet --wait --pipe --collect \
+# systemd expands $NAME and ${NAME} in a command's arguments from the unit's
+# environment, which includes sync.env. A ban reason must arrive as typed.
+# Newer systemd can switch that off; older systemd reads $$ as a literal $.
+if systemd-run --help | grep -q -- --expand-environment; then
+  literal=(--expand-environment=no)
+  arguments=("$@")
+else
+  literal=()
+  arguments=("${@//\$/\$\$}")
+fi
+exec systemd-run --quiet --wait --pipe --collect "${literal[@]}" \
   -p RootImage="${IMAGE}" \
   -p MountAPIVFS=yes \
   -p PrivateTmp=yes \
@@ -38,4 +48,4 @@ exec systemd-run --quiet --wait --pipe --collect \
   -p 'BindReadOnlyPaths=/run /usr -/bin -/sbin -/lib -/lib64' \
   "${key_store_options[@]}" \
   --setenv=SUDO_USER="${SUDO_USER:-}" \
-  /opt/rain/bin/rain-sync "$@"
+  /opt/rain/bin/rain-sync "${arguments[@]}"

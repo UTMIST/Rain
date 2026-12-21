@@ -84,6 +84,8 @@ class Verification(BaseModel):
     code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{6}$")]
     name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
     ssh_public_key: Annotated[str, StringConstraints(max_length=8192)] | None = None
+    # Required with a key: the terms_version from /api/status, sent once the member has agreed.
+    accepted_terms: Annotated[str, StringConstraints(max_length=64)] | None = None
 
 
 class Issuer(BaseModel):
@@ -120,6 +122,7 @@ class Cluster(BaseModel):
 class Status(Cluster):
     ok: bool
     environment: str
+    terms_version: str
     issuer: str | None = None
     error: str | None = None
 
@@ -148,11 +151,12 @@ class Registration:
         self.bans = bans  # Whether this gateway and key report Misty's compute bans.
 
     def status(self) -> Status:
+        current = {"environment": self.misty.environment, "terms_version": portal.TERMS_VERSION, **self.target}
         try:
             issuer = gateway_data(Issuer, self.misty.request("/v1/auth/issuer"))
-            return Status(ok=True, issuer=issuer.issuer, environment=self.misty.environment, **self.target)
+            return Status(ok=True, issuer=issuer.issuer, **current)
         except HTTPException as exc:
-            return Status(ok=False, error=exc.detail, environment=self.misty.environment, **self.target)
+            return Status(ok=False, error=exc.detail, **current)
 
     def request_code(self, data: EmailRequest, address: str) -> Challenge:
         return gateway_data(Challenge, self.misty.request("/v1/auth/email/start", {
@@ -177,6 +181,11 @@ class Registration:
             valid, error, key, fingerprint = rain.validate_ssh_public_key(data.ssh_public_key)
             if not valid:
                 raise HTTPException(400, error)
+            # Refused before the gateway call, so the emailed code still works once the member agrees.
+            if data.accepted_terms != portal.TERMS_VERSION:
+                raise HTTPException(400, "The compute terms have changed. Read them and agree again."
+                                    if data.accepted_terms else
+                                    "Agree to the compute terms and conditions to register a key.")
         person = gateway_data(Confirmation, self.misty.request("/v1/auth/email/confirm", {
             "challenge_id": str(data.challenge_id), "code": data.code, "client_ip": address,
         }))
@@ -283,6 +292,7 @@ def create_app(
         code: Annotated[str, Form()] = "",
         name: Annotated[str, Form()] = "",
         ssh_public_key: Annotated[str, Form()] = "",
+        accepted_terms: Annotated[str, Form()] = "",
         ssh_key_name: Annotated[str, Form()] = "",
         ssh_public_key_file: Annotated[UploadFile | None, File()] = None,
     ):
@@ -299,18 +309,22 @@ def create_app(
             raw_bytes = await ssh_public_key_file.read(16385)
             if len(raw_bytes) > 16384:
                 return portal.code_form(
-                    request, challenge, "SSH public key file is too large (maximum 16 KB).", 400, name=name
+                    request, challenge, "SSH public key file is too large (maximum 16 KB).", 400, name=name,
+                    accepted_terms=accepted_terms,
                 )
             try:
                 key_text = raw_bytes.decode("utf-8")
             except UnicodeDecodeError:
                 return portal.code_form(
-                    request, challenge, "SSH public key file must be UTF-8 text.", 400, name=name
+                    request, challenge, "SSH public key file must be UTF-8 text.", 400, name=name,
+                    accepted_terms=accepted_terms,
                 )
 
         try:
             result = await run_in_threadpool(
-                verify_code, Verification(challenge_id=challenge, code=code, name=name, ssh_public_key=key_text),
+                verify_code,
+                Verification(challenge_id=challenge, code=code, name=name, ssh_public_key=key_text,
+                             accepted_terms=accepted_terms),
                 request,
             )
         except ValidationError:
@@ -322,6 +336,7 @@ def create_app(
                 name=name,
                 ssh_public_key=key_text,
                 ssh_key_name=key_filename,
+                accepted_terms=accepted_terms,
             )
         except HTTPException as exc:
             return portal.code_form(
@@ -332,6 +347,7 @@ def create_app(
                 name=name,
                 ssh_public_key=key_text,
                 ssh_key_name=key_filename,
+                accepted_terms=accepted_terms,
             )
         return portal.approved(request, result, ssh_host, key_name=portal.private_key_name(key_filename))
 

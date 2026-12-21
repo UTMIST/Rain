@@ -12,7 +12,7 @@ Use these steps the first time you connect from a computer.
 
 ### 2. Log in with Misty and register your key
 
-Have this computer’s SSH **public** key (the `.pub` file) ready. With Tailscale connected, [log in with Misty](https://utmist.tail459b5e.ts.net/). Enter your email, then submit the emailed code and the public key together.
+Have this computer’s SSH **public** key (the `.pub` file) ready. With Tailscale connected, [log in with Misty](https://utmist.tail459b5e.ts.net/). Enter your email, then review and accept the compute terms before submitting the emailed code and your public key.
 
 #### Find or create an SSH key
 
@@ -37,6 +37,16 @@ Get-Content "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard
 ```sh
 cat "$HOME/.ssh/id_ed25519.pub"
 ```
+
+#### UTMIST compute terms and conditions
+
+**Account Security:** You agree to take steps to keep your account reasonably secure. Only you and your agents may use your account. You agree to not let anybody else use your account, as they could use the platform maliciously. You agree not to use other people's accounts as that has security and fairness implications.
+
+**Responsible Compute Sharing:** You share the machine with other club members. You agree to use slurm for all CPU and GPU tasks beyond housekeeping chores. You agree to not attempt privilage escalation or other invasive acts, and not attempt to maliciously or otherwise interfere with other users and other user's jobs. You agree to use the compute platform for its intended purpose, which is approved research and engineering projects related to the UTMIST club. Mining cryptocurrency is not permitted.
+
+**Monitoring and Privacy:** You agree your use of the compute platform will be monitored by the compute team. Compute team members might inspect your files and job and might interfere with your jobs if necessary for platform maintainance. Your jobs names and allocation use is logged and this information is publicly accessible. Compute team will attempt to maintain your privacy and keep your work uninterrupted, but you should not rely on this. You could be banned without warning if malicious activity is noticed. If this happens, you may appeal for the last state of your data and unban later.
+
+**Security Assumptions**: While the compute team has done their best effort to secure the compute platform, the platform is a potentially insecure environment and information stored on it could be leaked in the event of a breach. You are to not keep any personal information, unencrypted keys, high value API tokens, or other information that is extremely sensitive on the compute platform.
 
 ### 3. Connect with SSH
 

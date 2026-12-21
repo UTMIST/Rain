@@ -11,6 +11,9 @@ TEMPLATES_DIR = PACKAGE_DIR / "templates"
 STATIC_DIR = PACKAGE_DIR / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+# terms.html is generated from the member guide with a digest of its text. Registering a key
+# requires that digest, so agreement always names the terms the member was shown.
+TERMS_VERSION = templates.get_template("terms.html").module.terms_version
 
 
 def private_key_name(public_filename: str) -> str:
@@ -42,6 +45,7 @@ def code_form(
     name: str = "",
     ssh_public_key: str = "",
     ssh_key_name: str = "",
+    accepted_terms: str = "",
 ):
     safe_key = "" if "PRIVATE KEY" in ssh_public_key.upper() else ssh_public_key
     return templates.TemplateResponse(
@@ -54,6 +58,8 @@ def code_form(
             "name": name,
             "ssh_public_key": safe_key,
             "ssh_key_name": ssh_key_name if safe_key else "",
+            "terms_version": TERMS_VERSION,
+            "terms_accepted": accepted_terms == TERMS_VERSION,
         },
         status_code=status,
     )

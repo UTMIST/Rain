@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from conftest import CHALLENGE_ID, PUBLIC_KEY
 from rain.broker import MAX_FRAME, serve_one
 from rain.fake import FakeCluster
+from rain.portal import TERMS_VERSION
 from rain.web import Registration, create_app
 
 
@@ -20,7 +21,11 @@ def test_broker_requires_confirmation_and_eligibility(gateway, tmp_path):
     backend = FakeCluster(keys_dir=tmp_path)
     access = Registration(gateway, "rain", "misty-staging", tmp_path, backend)
     request = {"operation": "verify-code", "address": "127.0.0.1",
-               "data": {"challenge_id": str(CHALLENGE_ID), "code": "000000", "ssh_public_key": PUBLIC_KEY}}
+               "data": {"challenge_id": str(CHALLENGE_ID), "code": "012345", "ssh_public_key": PUBLIC_KEY}}
+    assert exchange(access, request)["status"] == 400
+    gateway.request.assert_not_called()
+    assert not backend.person_logins
+    request["data"].update(code="000000", accepted_terms=TERMS_VERSION)
     assert exchange(access, request)["status"] == 403
     request["data"]["code"] = "012345"
     gateway.active = False
@@ -35,6 +40,7 @@ def test_a_compute_ban_blocks_registration_where_the_gateway_reports_bans(gatewa
     backend = FakeCluster(keys_dir=tmp_path)
     request = {"operation": "verify-code", "address": "127.0.0.1",
                "data": {"challenge_id": str(CHALLENGE_ID), "code": "012345", "ssh_public_key": PUBLIC_KEY}}
+    request["data"]["accepted_terms"] = TERMS_VERSION
     gateway.banned = True
     reply = exchange(Registration(gateway, "rain", "misty-staging", tmp_path, backend, bans=True), request)
     assert reply["status"] == 403 and "suspended" in reply["detail"]

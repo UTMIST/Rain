@@ -1,6 +1,6 @@
 # Public compute guide
 
-**Edit [ACCESS.md](ACCESS.md)** to change the public guide. The `####` subsection in step two also supplies the key instructions in private registration.
+**Edit [ACCESS.md](ACCESS.md)** to change the public guide. The two `####` subsections in step two supply the SSH key instructions and compute terms in private registration.
 
 ## Edit and preview
 
@@ -14,7 +14,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 On Windows with the Python launcher, use `py` in place of `python3` for the last command.
 Open <http://localhost:8000>. After an edit, rebuild and refresh. In the Markdown, a `###` heading makes a step under **Get access** or a question under **Access help**.
 
-Commit the regenerated `src/rain/templates/ssh_key_help.html` with guide edits. Vercel builds the public page from Markdown. The Rain package includes the private copy so it can serve the help directly.
+Commit the regenerated `ssh_key_help.html` and `terms.html` in `src/rain/templates/` with guide edits. The build stamps `terms.html` with a digest of the terms, so a registration form opened before an edit asks for agreement again. `main` publishes to members, so have the UTMIST executive approve a change to the terms before it merges. Vercel builds the public page from Markdown. The Rain package includes the private copy so it can serve the help directly.
 
 ### Review a pull request
 

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run Rain's member commands from the portable service image on the host.
+IMAGE=/var/lib/portables/rain.raw
+case "${1:-}" in
+  members|usage|ban|unban|kick) ;;
+  *)
+    # Anything else would start the sync daemon in a transient unit.
+    echo "usage: rain {members|usage|ban|unban|kick} ..." >&2
+    exit 2
+    ;;
+esac
+# The image always sees the managed key store at IMAGE_KEYS_DIR, as in
+# rain-offboard-host. Without this, a ban on a host with a custom store would
+# look for keys at a path that does not exist inside the image.
+KEY_STORE_CONFIG=/var/lib/rain/portable-key-store
+IMAGE_KEYS_DIR=/var/lib/rain/keys
+IFS= read -r keys_dir < "${KEY_STORE_CONFIG}"
+if [[ ! "${keys_dir}" =~ ^/[a-zA-Z0-9_./+-]+$ ]]; then
+  echo "ERROR: invalid deployed SSH key path: ${keys_dir}" >&2
+  exit 1
+fi
+key_store_options=(-p "RequiresMountsFor=${keys_dir}" -p UnsetEnvironment=RAIN_KEYS_DIR)
+if [[ "${keys_dir}" != "${IMAGE_KEYS_DIR}" ]]; then
+  key_store_options+=(-p "BindPaths=${keys_dir}:${IMAGE_KEYS_DIR}:norbind")
+fi
+exec systemd-run --quiet --wait --pipe --collect \
+  -p RootImage="${IMAGE}" \
+  -p MountAPIVFS=yes \
+  -p PrivateTmp=yes \
+  -p NoNewPrivileges=yes \
+  -p ProtectSystem=strict \
+  -p ProtectHome=yes \
+  -p EnvironmentFile=-/etc/misty-slurm-sync/sync.env \
+  -p BindPaths=/etc \
+  -p BindPaths=/var/lib/rain \
+  -p 'BindReadOnlyPaths=/run /usr -/bin -/sbin -/lib -/lib64' \
+  "${key_store_options[@]}" \
+  --setenv=SUDO_USER="${SUDO_USER:-}" \
+  /opt/rain/bin/rain-sync "$@"

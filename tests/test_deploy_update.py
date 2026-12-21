@@ -96,6 +96,7 @@ def test_update_source_health_and_rollback(tmp_path):
     result = run(installer, REPO_URL=source, REPO_BRANCH="reviewed", SRC_DIR=str(checkout))
     assert result.returncode == 0, result.stderr
     assert config.stat().st_mode & 0o777 == 0o600
+    assert os.access(tmp_path / "usr/local/bin/rain", os.X_OK)
     assert image_keys_dir.is_dir()
     assert key_store_config.read_text().strip() == str(image_keys_dir)
     assert all("BindPaths=" not in drop_in.read_text() for drop_in in drop_ins)
@@ -149,3 +150,43 @@ def test_update_source_health_and_rollback(tmp_path):
     assert active.exists()
     assert key_store_config.read_text().strip() == str(keys_dir)
     assert all(binding in drop_in.read_text().splitlines() for drop_in in drop_ins)
+
+
+def test_host_rain_command_runs_only_member_commands(tmp_path):
+    stub = tmp_path / "systemd-run"
+    stub.write_text(f"#!{shutil.which('bash')}\nprintf '%s\\n' \"$@\" > \"$CALLED\"\n")
+    stub.chmod(0o755)
+    called = tmp_path / "called"
+    store = tmp_path / "var/lib/rain/portable-key-store"
+    store.parent.mkdir(parents=True)
+    store.write_text("/var/lib/rain/keys\n")
+    wrapper = (DEPLOY / "rain-admin-host").read_text().replace(
+        "KEY_STORE_CONFIG=/var/lib/", f"KEY_STORE_CONFIG={tmp_path}/var/lib/")
+
+    def run(*args):
+        return subprocess.run(
+            ["bash", "-c", wrapper, "rain", *args], capture_output=True, text=True,
+            env={**os.environ, "CALLED": str(called), "SUDO_USER": "mod",
+                 "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+
+    result = run("ban", "msty-alice", "--reason", "two words")
+    assert result.returncode == 0, result.stderr
+    args = called.read_text().splitlines()
+    assert args[-5:] == ["/opt/rain/bin/rain-sync", "ban", "msty-alice", "--reason", "two words"]
+    assert "--setenv=SUDO_USER=mod" in args
+    assert "UnsetEnvironment=RAIN_KEYS_DIR" in args
+    assert not any(arg.startswith("BindPaths=") and "keys" in arg for arg in args)
+
+    # A custom store is mounted where the image expects the keys.
+    store.write_text("/srv/rain-keys\n")
+    assert run("unban", "msty-alice").returncode == 0
+    assert "BindPaths=/srv/rain-keys:/var/lib/rain/keys:norbind" in called.read_text().splitlines()
+    store.write_text("/srv/rain keys; rm\n")
+    called.unlink()
+    assert run("kick", "msty-alice", "--reason", "x").returncode == 1
+
+    # Without a member command the image's entry point is the sync daemon.
+    for args in ((), ("--once",), ("web",)):
+        result = run(*args)
+        assert result.returncode == 2 and "usage: rain" in result.stderr
+    assert not called.exists()

@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from rain.fake import FakeCluster, FakeMistyClient
+from rain.portal import TERMS_VERSION
 from rain.web import create_app, main
 
 from conftest import PUBLIC_KEY
@@ -40,14 +41,16 @@ def test_fake_portal_end_to_end_prints_code_and_provisions(tmp_path):
 
         wrong = client.post(
             "/verify-code",
-            data={"challenge_id": challenge_id, "code": "000000" if code != "000000" else "111111", "ssh_public_key": PUBLIC_KEY},
+            data={"challenge_id": challenge_id, "code": "000000" if code != "000000" else "111111", "ssh_public_key": PUBLIC_KEY,
+                  "accepted_terms": TERMS_VERSION},
         )
         assert wrong.status_code == 403
         assert "Invalid verification code" in wrong.text
 
         done = client.post(
             "/verify-code",
-            data={"challenge_id": challenge_id, "code": code, "name": "Grace Hopper", "ssh_public_key": PUBLIC_KEY},
+            data={"challenge_id": challenge_id, "code": code, "name": "Grace Hopper", "ssh_public_key": PUBLIC_KEY,
+                  "accepted_terms": TERMS_VERSION},
         )
         assert done.status_code == 200
         assert "SSH key registered" in done.text
@@ -68,7 +71,10 @@ def test_fake_error_triggers(tmp_path):
         step = client.post("/request-code", data={"email": "inactive@example.org"})
         cid = _extract_challenge_id(step.text)
         code = _extract_code(buf.getvalue())
-        denied = client.post("/verify-code", data={"challenge_id": cid, "code": code, "ssh_public_key": PUBLIC_KEY})
+        denied = client.post(
+            "/verify-code",
+            data={"challenge_id": cid, "code": code, "ssh_public_key": PUBLIC_KEY, "accepted_terms": TERMS_VERSION},
+        )
         assert denied.status_code == 403
         assert "not currently active" in denied.text
 
@@ -79,7 +85,8 @@ def test_fake_error_triggers(tmp_path):
         code2 = _extract_code(buf.getvalue())
         conflict = client.post(
             "/verify-code",
-            data={"challenge_id": cid2, "code": code2, "name": "conflict", "ssh_public_key": PUBLIC_KEY},
+            data={"challenge_id": cid2, "code": code2, "name": "conflict", "ssh_public_key": PUBLIC_KEY,
+                  "accepted_terms": TERMS_VERSION},
         )
         assert conflict.status_code == 409
         assert "conflict" in conflict.text.lower()
@@ -112,6 +119,7 @@ def test_shared_portal_uses_private_socket_and_shared_ssh_host(tmp_path, capsys)
             "code": _extract_code(capsys.readouterr().err),
             "name": "Grace Hopper",
             "ssh_public_key": PUBLIC_KEY,
+            "accepted_terms": TERMS_VERSION,
         })
 
     assert done.status_code == 200

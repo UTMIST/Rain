@@ -8,6 +8,12 @@ Follow the [three-step member guide](public-site/ACCESS.md) to accept the comput
 
 [Log in with Misty](https://utmist.tail459b5e.ts.net/) while connected to Tailscale.
 
+### Compute terms and conditions
+
+The [compute terms](public-site/ACCESS.md#utmist-compute-terms-and-conditions) are part of step two of the member guide, at <https://compute.utmist.ca/#terms>. The private portal shows the same text and refuses to register a key until the member agrees to it. That includes adding a device and registering the same key again. Existing SSH logins keep working, and Rain keeps no record of who agreed.
+
+An API client sends the `terms_version` from `GET /api/status` as `accepted_terms` in `POST /api/verify-code` once the member has agreed. A key without the current version gets HTTP 400 and the emailed code stays valid. Verifying an email without a key needs no agreement.
+
 ## Build and test
 
 ```sh

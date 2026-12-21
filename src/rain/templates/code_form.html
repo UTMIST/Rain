@@ -89,6 +89,14 @@
     </div>
   </details>
 
+  <div class="field">
+    {% include "terms.html" %}
+    <label class="checkbox">
+      <input type="checkbox" name="accepted_terms" value="{{ terms_version }}" required{% if terms_accepted %} checked{% endif %}>
+      I agree to the UTMIST compute terms and conditions.
+    </label>
+  </div>
+
   <div class="actions actions-split">
     <button type="submit" class="btn-primary">Verify and register key<span class="arrow"><img src="/static/brand/cta-arrow.svg" alt="" width="18" height="18"></span></button>
     <a href="/">Request a new code</a>

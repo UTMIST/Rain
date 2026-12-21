@@ -12,7 +12,7 @@ Use these steps the first time you connect from a computer.
 
 ### 2. Log in with Misty and register your key
 
-Have this computer’s SSH **public** key (the `.pub` file) ready. With Tailscale connected, [log in with Misty](https://utmist.tail459b5e.ts.net/). Enter your email, then submit the emailed code and the public key together.
+Have this computer’s SSH **public** key (the `.pub` file) ready. With Tailscale connected, [log in with Misty](https://utmist.tail459b5e.ts.net/). Enter your email, then review and accept the compute terms before submitting the emailed code and your public key.
 
 #### Find or create an SSH key
 
@@ -37,6 +37,16 @@ Get-Content "$HOME\.ssh\id_ed25519.pub" | Set-Clipboard
 ```sh
 cat "$HOME/.ssh/id_ed25519.pub"
 ```
+
+#### UTMIST compute terms and conditions
+
+**Keep your login personal.** Use your own Misty account and register only keys you control. Keep your verification code and private key to yourself. Adding a key leaves your other registered keys in place.
+
+**Share the machine.** Use the SSH shell to prepare and submit jobs. Run compute work through Slurm and stay within your allocation. Don’t bypass limits, interfere with other members’ jobs or access their files without permission.
+
+**Know what gets recorded.** Rain links your Misty identity and verified email to your compute login. It stores your public keys and the name you enter. Job telemetry includes your username and job name. Admins can review resource use and can access anything stored on the machine. Keep passwords and API tokens out of job names.
+
+**Plan for access to end.** Admins can cancel jobs, end sessions or suspend access. If your Misty account becomes inactive, Rain can disable your login and remove your keys and Slurm access. Offboarding keeps your home directory and job history. Keep your own copy of important work.
 
 ### 3. Connect with SSH
 

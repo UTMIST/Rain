@@ -1,13 +1,16 @@
+import re
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 import rain
+from rain import portal
+from rain.portal import TERMS_VERSION
 from rain.web import MistyClient
 
 from conftest import CHALLENGE_ID, PERSON_ID, PUBLIC_KEY
 
-VERIFY = {"challenge_id": str(CHALLENGE_ID), "code": "012345"}
+VERIFY = {"accepted_terms": TERMS_VERSION, "challenge_id": str(CHALLENGE_ID), "code": "012345"}
 
 
 def test_gateway_client():
@@ -37,6 +40,10 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert f'value="{CHALLENGE_ID}"' in step.text
     assert 'name="ssh_public_key"' in step.text
     assert 'name="ssh_public_key_file"' in step.text
+    assert "UTMIST compute terms and conditions" in page.text
+    assert "Run compute work through Slurm" in step.text
+    assert f'type="checkbox" name="accepted_terms" value="{TERMS_VERSION}" required>' in step.text
+    assert 'id="terms"' in step.text
     assert "data-dropzone" in step.text
     assert "ssh-keygen -t ed25519" in step.text
     assert "Set-Clipboard" in step.text
@@ -50,6 +57,7 @@ def test_browser_flow(client, gateway, slurm_commands, tmp_path):
     assert f'value="{CHALLENGE_ID}"' in retry.text
     assert 'value="Ada"' in retry.text
     assert PUBLIC_KEY in retry.text
+    assert f'value="{TERMS_VERSION}" required checked>' in retry.text
 
     done = client.post("/verify-code", data={**VERIFY, "ssh_public_key": PUBLIC_KEY})
     assert done.status_code == 200
@@ -151,7 +159,7 @@ def test_api_status_and_read_only_permissions(client, gateway):
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/api/status").json() == {
         "ok": True, "environment": "staging", "issuer": "misty:staging",
-        "cluster": "rain", "account": "misty-staging",
+        "cluster": "rain", "account": "misty-staging", "terms_version": TERMS_VERSION,
     }
     gateway.request.reset_mock()
     assert client.post("/api/check-permissions", json={"person_id": str(PERSON_ID)}).status_code == 404
@@ -159,7 +167,8 @@ def test_api_status_and_read_only_permissions(client, gateway):
 
 
 def test_api_verifies_without_registering_a_key(client, slurm_commands):
-    payload = client.post("/api/verify-code", json={**VERIFY, "name": "Ada Lovelace"}).json()
+    data = {"challenge_id": str(CHALLENGE_ID), "code": "012345", "name": "Ada Lovelace"}
+    payload = client.post("/api/verify-code", json=data).json()
     assert payload["person_id"] == str(PERSON_ID)
     assert payload["slurm_username"] == "msty-alovelace"
     assert payload["slurm_associated"] is False
@@ -198,4 +207,46 @@ def test_private_key_is_never_forwarded_or_echoed(client, gateway):
     assert response.status_code == 400
     assert "Do not upload private keys" in response.text
     assert "secret" not in response.text
+    # The key is checked first, so a form without agreement still gets this warning.
+    unticked = client.post("/verify-code", data={**VERIFY, "accepted_terms": "", "ssh_public_key": bad_key})
+    assert "Do not upload private keys" in unticked.text
     gateway.request.assert_not_called()
+
+
+def test_form_requires_terms_before_confirming_code(client, gateway):
+    data = {"challenge_id": str(CHALLENGE_ID), "code": "012345", "name": "Ada"}
+    response = client.post("/verify-code", data=data, files={"ssh_public_key_file": ("id.pub", PUBLIC_KEY)})
+    assert response.status_code == 400
+    assert "Agree to the compute terms" in response.text
+    assert PUBLIC_KEY in response.text
+    assert 'value="Ada"' in response.text
+    assert f'value="{CHALLENGE_ID}"' in response.text
+    gateway.request.assert_not_called()
+
+    # A form opened before the terms changed is not taken as agreement to the new ones.
+    stale = client.post("/verify-code", data={**data, "accepted_terms": "0" * 12, "ssh_public_key": PUBLIC_KEY})
+    assert stale.status_code == 400
+    assert "terms have changed" in stale.text
+    assert f'value="{TERMS_VERSION}" required>' in stale.text
+    gateway.request.assert_not_called()
+
+    # The emailed code was never spent, so it still works once the member agrees.
+    done = client.post("/verify-code", data={**data, "accepted_terms": TERMS_VERSION, "ssh_public_key": PUBLIC_KEY})
+    assert done.status_code == 200
+    assert "SSH key registered" in done.text
+
+
+@pytest.mark.parametrize(("terms", "status"), [({}, 400), ({"accepted_terms": "old"}, 400), ({"accepted_terms": True}, 422)])
+def test_api_requires_current_terms_for_keys(client, gateway, slurm_commands, tmp_path, terms, status):
+    data = {"challenge_id": str(CHALLENGE_ID), "code": "012345", "ssh_public_key": PUBLIC_KEY}
+    response = client.post("/api/verify-code", json={**data, **terms})
+    assert response.status_code == status
+    gateway.request.assert_not_called()
+    slurm_commands.assert_not_called()
+    assert not list((tmp_path / "keys").iterdir())
+
+
+def test_terms_version_follows_the_generated_terms():
+    # public-site/build.mjs writes the digest; CI fails if terms.html is stale.
+    assert re.fullmatch(r"[0-9a-f]{12}", TERMS_VERSION)
+    assert f'terms_version = "{TERMS_VERSION}"' in (portal.TEMPLATES_DIR / "terms.html").read_text(encoding="utf-8")

@@ -5,12 +5,10 @@ ConditionPathExists=!/var/lib/rain/maintenance
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/misty-slurm-sync/sync.env
-ExecStart=/usr/local/lib/misty-slurm-sync/venv/bin/rain-offboard --apply
+EnvironmentFile=-/etc/misty-slurm-sync/sync.env
+ExecStart=/opt/rain/bin/rain-offboard --apply
 UMask=0077
-NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=/etc /var/lib/rain
+BindPaths=/etc /var/lib/rain
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

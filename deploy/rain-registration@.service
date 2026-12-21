@@ -1,10 +1,12 @@
 [Unit]
 Description=Verify one Misty registration
 ConditionPathExists=!/var/lib/rain/maintenance
+RequiresMountsFor=/srv/rain-homes
+AssertPathIsMountPoint=/srv/rain-homes
 
 [Service]
-ExecStart=/usr/local/lib/misty-slurm-sync/venv/bin/rain-registration
-EnvironmentFile=/etc/misty-slurm-sync/sync.env
+EnvironmentFile=-/etc/misty-slurm-sync/sync.env
+ExecStart=/opt/rain/bin/rain-registration
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
@@ -12,9 +14,7 @@ RuntimeMaxSec=100
 MemoryMax=192M
 TasksMax=12
 UMask=0077
-NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=/etc /home /var/lib/rain
+BindPaths=/etc /home /srv/rain-homes /var/lib/rain
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

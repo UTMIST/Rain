@@ -3,21 +3,19 @@ Description=Rain: provision Slurm users from Misty staging
 Wants=network-online.target
 Requires=slurmdbd.service munge.service
 After=network-online.target slurmdbd.service munge.service
+RequiresMountsFor=/srv/rain-homes
+AssertPathIsMountPoint=/srv/rain-homes
 
 [Service]
 Type=simple
 User=root
 EnvironmentFile=-/etc/misty-slurm-sync/sync.env
-ExecStart=/usr/local/lib/misty-slurm-sync/venv/bin/rain
+ExecStart=/opt/rain/bin/rain-sync
 Restart=on-failure
 RestartPreventExitStatus=2
 RestartSec=30s
 UMask=0077
-NoNewPrivileges=yes
-ProtectSystem=strict
-# useradd uses lock/backup files and atomic renames in /etc.
-ReadWritePaths=/etc /home /var/lib/rain
-ProtectHome=no
+BindPaths=/etc /home /srv/rain-homes /var/lib/rain
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

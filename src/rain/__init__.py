@@ -600,7 +600,7 @@ def register_key(person, name, cluster, account, key, keys_dir, email=None):
         try:
             record_member(person, login, email, name)
         except OSError as exc:
-            # The login works without the record; `rain members import` can fill it in.
+            # The login works without the record; it can be recorded on a later key registration.
             LOG.error("could not record the owner of %s: %s", login, exc)
         LOG.info("registered a key for %s (%s)", login, person)
         return login

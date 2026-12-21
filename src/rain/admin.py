@@ -83,7 +83,7 @@ def audit(action, member, actor, **details):
 
 
 def attempt(*args):
-    """Run a cleanup command whose non-zero exit only means nothing was left."""
+    """Run a cleanup or probe command and return its exit code."""
     try:
         return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=60).returncode
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -97,8 +97,11 @@ def kick(login):
     rain.run(SCANCEL, "--user", login)
     attempt("/usr/bin/loginctl", "terminate-user", login)
     attempt("/usr/bin/pkill", "-KILL", "-u", login)
-    if attempt("/usr/bin/pgrep", "-u", login) == 0:
+    remaining = attempt("/usr/bin/pgrep", "-u", login)
+    if remaining == 0:
         raise rain.SyncError(f"{login} still has running processes")
+    if remaining != 1:
+        raise rain.SyncError(f"could not verify {login} has no running processes")
 
 
 def ban(member, reason, actor, *, until=None, keys_dir, cluster, now=None):

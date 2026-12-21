@@ -142,6 +142,9 @@ def test_kick_cancels_jobs_and_refuses_other_accounts():
     with patch.object(rain, "run"), patch.object(admin, "attempt", return_value=0):
         with pytest.raises(rain.SyncError, match="still has running"):
             admin.kick("msty-alice")
+    with patch.object(rain, "run"), patch.object(admin, "attempt", side_effect=[0, 0, 2]):
+        with pytest.raises(rain.SyncError, match="could not verify"):
+            admin.kick("msty-alice")
 
 
 def test_usage_totals_hours_per_member():

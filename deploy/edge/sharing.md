@@ -8,12 +8,12 @@
 
 ## Set up the host
 
-1. Start with a working Slurm cluster and OpenSSH on the host. From a trusted Rain checkout, install Rain and verify the [managed SSH keys](../ssh/README.md#migrate-an-existing-host). Keep an administrator session open. Configure the production Misty gateway, credential, environment, Slurm cluster and account in `/etc/misty-slurm-sync/sync.env`. The [example environment](../sync.env.example) defaults to staging.
+1. Start with a working Slurm cluster and OpenSSH on the host. From a trusted Rain checkout, install Rain and verify the [managed SSH keys](../ssh/README.md#set-up-managed-ssh-keys). Keep an administrator session open. Configure the production Misty gateway, credential, environment, Slurm cluster and account in `/etc/misty-slurm-sync/sync.env`. The [example environment](../sync.env.example) defaults to staging.
 2. In UTMIST's Tailscale admin console, enable MagicDNS and HTTPS certificates. Issuing the certificate publishes the machine's `.ts.net` name in certificate transparency logs.
 3. Check `tailscale serve status` and back up existing routes and service overrides. From this directory, run as root:
 
 ```sh
-install -D -m 0644 shared-portal.conf /etc/systemd/system/rain-web.service.d/shared-portal.conf
+install -D -m 0644 shared-portal.conf /etc/systemd/system.attached/rain-web.service.d/shared-portal.conf
 systemctl daemon-reload
 systemctl enable rain-web
 systemctl restart rain-web

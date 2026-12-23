@@ -24,14 +24,17 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setattr(admin, "AUDIT_LOG", tmp_path / "audit.log")
     (tmp_path / "offboarding").mkdir()
     logins = {ALICE: "msty-alice", BOB: "msty-bob"}
+    steps = Mock()  # Records the order of the three enforcement steps.
     with (
         patch.object(offboard, "managed_logins", return_value=logins),
-        patch.object(offboard, "revoke") as revoke,
-        patch.object(admin, "kick") as kick,
+        patch.object(offboard, "lock_out", steps.lock_out),
+        patch.object(offboard, "remove_associations", steps.remove_associations),
+        patch.object(admin, "kick", steps.kick),
         patch.object(rain, "run", return_value="") as run,
     ):
         rain.record_member(ALICE, "msty-alice", "Alice@Example.org", "Alice A", now=NOW)
-        yield SimpleNamespace(path=tmp_path, revoke=revoke, kick=kick, run=run)
+        yield SimpleNamespace(path=tmp_path, steps=steps, lock_out=steps.lock_out, kick=steps.kick,
+                              remove_associations=steps.remove_associations, run=run)
 
 
 def audit(host):
@@ -60,8 +63,10 @@ def test_ban_blocks_registration_and_removes_access(host):
 
     entries = audit(host)
     assert [entry["action"] for entry in entries] == ["ban-attempt", "ban"]
-    access, person, login = host.revoke.call_args.args
-    assert (access.keys_dir, access.target, person, login) == ("/keys", {"cluster": "rain"}, ALICE, "msty-alice")
+    access, login = host.lock_out.call_args.args
+    assert (access.keys_dir, access.target, login) == ("/keys", {"cluster": "rain"}, "msty-alice")
+    # Slurm keeps an association that still has jobs, so jobs are cancelled before it is removed.
+    assert [step[0] for step in host.steps.mock_calls] == ["lock_out", "kick", "remove_associations"]
     host.kick.assert_called_once_with("msty-alice")
     assert audit(host)[-1]["reason"] == "mining"
     with patch.object(rain, "pwd"), pytest.raises(rain.UserConflict, match="revoked"):
@@ -69,7 +74,7 @@ def test_ban_blocks_registration_and_removes_access(host):
 
 
 def test_ban_is_recorded_even_if_cleanup_fails(host):
-    host.revoke.side_effect = rain.SyncError("slurmdbd is down")
+    host.remove_associations.side_effect = rain.SyncError("slurmdbd is down")
     with pytest.raises(rain.SyncError):
         admin.ban(admin.find("msty-alice"), "abuse", "mod", keys_dir="/keys", cluster="rain")
     assert admin.find("msty-alice")["state"] == "banned"
@@ -82,7 +87,7 @@ def test_ban_enforces_even_if_audit_fails(host):
         with pytest.raises(OSError, match="disk full"):
             admin.ban(admin.find("msty-alice"), "abuse", "mod",
                       keys_dir="/keys", cluster="rain", now=NOW)
-    host.revoke.assert_called_once()
+    host.lock_out.assert_called_once()
     host.kick.assert_called_once_with("msty-alice")
     assert admin.marker(ALICE)["enforced"] is True
 
@@ -92,22 +97,119 @@ def test_failed_audit_does_not_repeat_enforced_misty_ban(host):
     with patch.object(admin, "audit", side_effect=OSError("disk full")):
         with pytest.raises(rain.SyncError, match="disk full"):
             admin.sync_bans(access, apply=True)
-    host.revoke.assert_called_once()
+    host.lock_out.assert_called_once()
     host.kick.assert_called_once_with("msty-alice")
     assert admin.marker(ALICE)["enforced"] is True
     admin.sync_bans(access, apply=True)
-    host.revoke.assert_called_once()
+    host.lock_out.assert_called_once()
     host.kick.assert_called_once_with("msty-alice")
 
 
-def test_unban_restores_the_login_and_clears_offboarding_state(host):
+def test_unban_restores_the_login(host):
     admin.ban(admin.find("msty-alice"), "abuse", "mod", keys_dir="/keys", cluster="rain")
-    (host.path / "offboarding" / f"{ALICE}.done").touch()
-    admin.unban(admin.find("msty-alice"), "mod")
+    assert admin.unban(admin.find("msty-alice"), "mod") is True
     host.run.assert_called_with("/usr/bin/chage", "--expiredate", "-1", "--", "msty-alice")
     assert admin.find("msty-alice")["state"] == "active"
-    assert not (host.path / "offboarding" / f"{ALICE}.done").exists()
     assert [entry["action"] for entry in audit(host)] == ["ban-attempt", "ban", "unban"]
+
+
+def offboard_alice(host):
+    """Misty retires Alice and the offboarding run completes."""
+    access = misty({})
+    access.eligibility.side_effect = lambda person: SimpleNamespace(active=person != ALICE)
+    offboard.reconcile(access, apply=True, approved=ALICE, now=NOW)
+    assert (host.path / "offboarding" / f"{ALICE}.done").exists()
+    host.run.reset_mock()
+
+
+def assert_still_offboarded(host):
+    assert admin.find("msty-alice")["state"] == "offboarded"
+    assert (host.path / "offboarding" / f"{ALICE}.done").exists()
+    assert not [call for call in host.run.call_args_list if call.args[0] == "/usr/bin/chage"]
+
+
+def test_a_misty_ban_ending_leaves_an_offboarding_in_place(host):
+    admin.sync_bans(misty({ALICE: {"reason": "mining"}}), apply=True)
+    offboard_alice(host)
+    assert admin.find("msty-alice")["state"] == "banned, offboarded"
+    admin.sync_bans(misty({}), apply=True)
+    assert_still_offboarded(host)
+    admin.sync_bans(misty({}), apply=True)  # The offboarding marker is not Misty's ban to lift again.
+    assert_still_offboarded(host)
+    assert audit(host)[-1] == {**audit(host)[-1], "action": "unban", "actor": "misty", "offboarded": True}
+
+
+def test_a_timed_ban_ending_leaves_an_offboarding_in_place(host):
+    admin.ban(admin.find("msty-alice"), "cooldown", "mod", until=NOW + 3600, keys_dir="/keys", cluster="rain")
+    offboard_alice(host)
+    admin.lift_expired(now=NOW + 3600)
+    assert_still_offboarded(host)
+
+
+def test_banning_an_offboarded_member_does_not_let_unban_readmit_them(host, capsys):
+    offboard_alice(host)
+    assert admin.main(["ban", "msty-alice", "--reason", "abuse", "--by", "mod"]) == 0
+    assert admin.main(["unban", "msty-alice", "--by", "mod"]) == 0
+    assert "stay locked out" in capsys.readouterr().out
+    assert_still_offboarded(host)
+    assert admin.main(["unban", "msty-alice", "--by", "mod", "--force"]) == 0
+    assert "can register a key again" in capsys.readouterr().out
+    assert admin.find("msty-alice")["state"] == "active"
+    assert not (host.path / "offboarding" / f"{ALICE}.done").exists()
+
+
+def fail_to_offboard_alice(host):
+    """Misty retires Alice, and the offboarding run fails at the Slurm step."""
+    access = misty({})
+    access.eligibility.side_effect = lambda person: SimpleNamespace(active=person != ALICE)
+    host.remove_associations.side_effect = rain.SyncError("slurmdbd is down")
+    with pytest.raises(rain.SyncError):
+        offboard.reconcile(access, apply=True, approved=ALICE, now=NOW)
+    host.remove_associations.side_effect = None
+    assert not (host.path / "offboarding" / f"{ALICE}.done").exists()
+    host.run.reset_mock()
+    return access
+
+
+def assert_offboarding_still_pending(host, access):
+    assert admin.find("msty-alice")["state"] == "offboarded"
+    assert not [call for call in host.run.call_args_list if call.args[0] == "/usr/bin/chage"]
+    offboard.reconcile(access, apply=True, approved=ALICE, now=NOW + 300)  # The next run finishes it.
+    assert_still_offboarded(host)
+
+
+def test_an_unfinished_offboarding_survives_an_unban(host, capsys):
+    assert admin.main(["ban", "msty-alice", "--reason", "abuse", "--by", "mod"]) == 0
+    access = fail_to_offboard_alice(host)
+    assert admin.find("msty-alice")["state"] == "banned, offboarded"
+    assert admin.main(["unban", "msty-alice", "--by", "mod"]) == 0
+    assert "stay locked out" in capsys.readouterr().out
+    assert_offboarding_still_pending(host, access)
+
+
+def test_an_unfinished_offboarding_survives_a_timed_ban_ending(host):
+    admin.ban(admin.find("msty-alice"), "cooldown", "mod", until=NOW + 3600, keys_dir="/keys", cluster="rain")
+    access = fail_to_offboard_alice(host)
+    admin.lift_expired(now=NOW + 3600)
+    assert_offboarding_still_pending(host, access)
+
+
+def test_an_unfinished_offboarding_survives_a_misty_ban_changing_and_ending(host):
+    admin.sync_bans(misty({ALICE: {"reason": "mining"}}), apply=True)
+    access = fail_to_offboard_alice(host)
+    admin.sync_bans(misty({ALICE: {"reason": "mining and sharing"}}), apply=True)
+    assert admin.find("msty-alice")["state"] == "banned, offboarded"
+    admin.sync_bans(misty({}), apply=True)
+    assert_offboarding_still_pending(host, access)
+
+
+def test_a_ban_over_an_unfinished_offboarding_does_not_let_unban_readmit_them(host):
+    access = fail_to_offboard_alice(host)
+    admin.ban(admin.find("msty-alice"), "abuse", "mod", keys_dir="/keys", cluster="rain")
+    assert admin.unban(admin.find("msty-alice"), "mod") is False
+    assert_offboarding_still_pending(host, access)
+    assert admin.unban(admin.find("msty-alice"), "mod", force=True) is True
+    assert admin.find("msty-alice")["state"] == "active"
 
 
 def test_unban_does_not_readmit_someone_misty_offboarded(host):
@@ -176,7 +278,7 @@ def test_misty_bans_are_applied_once_and_lifted_only_by_misty(host, capsys):
     assert admin.find("msty-alice")["state"] == "active"
     for _ in range(2):
         admin.sync_bans(access, apply=True)
-    host.revoke.assert_called_once()
+    host.lock_out.assert_called_once()
     host.kick.assert_called_once_with("msty-alice")
     record = admin.marker(ALICE)
     assert (record["actor"], record["reason"], record["until"], record["enforced"]) == (
@@ -203,6 +305,25 @@ def test_misty_bans_leave_host_bans_and_offboarding_alone(host):
         assert admin.find("msty-bob")["state"] == "offboarded"
     with pytest.raises(SystemExit):
         admin.main(["ban", "msty-alice", "--reason", "x", "--by", "misty"])
+
+
+def test_misty_finishes_a_host_ban_that_failed_part_way(host):
+    host.remove_associations.side_effect = rain.SyncError("slurmdbd is down")
+    assert admin.main(["ban", "msty-alice", "--reason", "abuse", "--by", "mod"]) == 1
+    host.remove_associations.side_effect = None
+    host.steps.reset_mock()
+    # Misty does not report a ban, so the host admin's unfinished ban is theirs to retry.
+    admin.sync_bans(misty({}), apply=True)
+    assert "enforced" not in admin.marker(ALICE) and not host.steps.mock_calls
+    admin.sync_bans(misty({ALICE: {"reason": "mining"}}), apply=True)
+    assert [step[0] for step in host.steps.mock_calls] == ["lock_out", "kick", "remove_associations"]
+    record = admin.marker(ALICE)
+    assert (record["actor"], record["reason"], record["enforced"]) == ("mod", "abuse", True)
+    assert audit(host)[-1] == {**audit(host)[-1], "action": "ban", "actor": "mod", "finished_by": "misty"}
+    # It stays the host admin's ban: Misty ending its own ban does not lift it.
+    host.steps.reset_mock()
+    admin.sync_bans(misty({}), apply=True)
+    assert admin.find("msty-alice")["state"] == "banned" and not host.steps.mock_calls
 
 
 def test_an_outage_changes_nothing_and_failed_cleanup_is_retried(host):

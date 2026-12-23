@@ -37,6 +37,7 @@ IMAGE_TARGET="/var/lib/portables/rain.raw"
 SOURCE_CONFIG="/etc/rain-deploy.conf"
 ROLLBACK="/var/lib/portables/.rain-rollback"
 ADMIN_COMMAND_TARGET="/usr/local/bin/rain-offboard"
+MEMBER_COMMAND_TARGET="/usr/local/bin/rain"
 DEPLOY_SCRIPT_TARGET="/usr/local/bin/rain-deploy"
 DEPLOY_SERVICE_TARGET="/etc/systemd/system/rain-deploy.service"
 DEPLOY_TIMER_TARGET="/etc/systemd/system/rain-deploy.timer"
@@ -45,6 +46,7 @@ KEY_STORE_CONFIG="/var/lib/rain/portable-key-store"
 IMAGE_KEYS_DIR="/var/lib/rain/keys"
 key_store_units=(rain-registration@.service rain-offboard.service)
 host_files=("${SOURCE_CONFIG}" "${DEPLOYED_COMMIT_FILE}" "${ADMIN_COMMAND_TARGET}"
+            "${MEMBER_COMMAND_TARGET}"
             "${DEPLOY_SCRIPT_TARGET}" "${DEPLOY_SERVICE_TARGET}" "${DEPLOY_TIMER_TARGET}"
             "${KEY_STORE_CONFIG}")
 for unit in "${key_store_units[@]}"; do
@@ -327,6 +329,7 @@ if [[ "${NO_RESTART}" != 1 ]]; then
 fi
 
 install -m 0755 "${SRC_DIR}/deploy/rain-offboard-host" "${ADMIN_COMMAND_TARGET}"
+install -m 0755 "${SRC_DIR}/deploy/rain-admin-host" "${MEMBER_COMMAND_TARGET}"
 install -m 0755 "${SRC_DIR}/deploy/deploy.sh" "${DEPLOY_SCRIPT_TARGET}.tmp"
 mv -f "${DEPLOY_SCRIPT_TARGET}.tmp" "${DEPLOY_SCRIPT_TARGET}"
 install -m 0644 "${SRC_DIR}/deploy/rain-deploy.service" "${DEPLOY_SERVICE_TARGET}"
@@ -377,4 +380,6 @@ echo "   rain-offboard.timer (five-minute access recheck)"
 echo "   rain-deploy.timer (five-minute GitHub update check)"
 echo " Offboard helper:"
 echo "   ${ADMIN_COMMAND_TARGET}"
+echo " Member commands (members, usage, ban, unban, kick):"
+echo "   ${MEMBER_COMMAND_TARGET}"
 echo "======================================================================"

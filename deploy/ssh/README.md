@@ -57,7 +57,8 @@ members' SSH files. Each registration preserves previously registered devices.
 ## Look up, ban or remove a member
 
 Run these as root on the compute host. Each one accepts a login, a Misty UUID
-or the member's email.
+or the member's email. Deployment installs `/usr/local/bin/rain`, which runs
+the command from the deployed image.
 
 ```sh
 rain members                      # every managed login, its owner and state

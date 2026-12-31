@@ -354,6 +354,9 @@ def get_ssh_key_info(name: str, keys_dir: str = DEFAULT_KEYS_DIR) -> Optional[Di
 
 
 def run(*args):
+    environment = {**os.environ, "LC_ALL": "C"}
+    if Path(args[0]).name == "systemctl":
+        environment["SYSTEMD_IGNORE_CHROOT"] = "1"
     try:
         result = subprocess.run(
             args,
@@ -363,7 +366,7 @@ def run(*args):
             encoding="utf-8",
             errors="replace",
             timeout=30,
-            env={**os.environ, "LC_ALL": "C"},
+            env=environment,
         )
     except subprocess.CalledProcessError as exc:
         raise SyncError(

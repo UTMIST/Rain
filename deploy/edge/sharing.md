@@ -13,7 +13,7 @@
 3. Check `tailscale serve status` and back up existing routes and service overrides. From this directory, run as root:
 
 ```sh
-install -D -m 0644 shared-portal.conf /etc/systemd/system.attached/rain-web.service.d/shared-portal.conf
+install -D -m 0644 shared-portal.conf /etc/systemd/system/rain-web.service.d/shared-portal.conf
 systemctl daemon-reload
 systemctl enable rain-web
 systemctl restart rain-web

@@ -48,6 +48,29 @@ cache-refresh timer and the reservation guard).
 The collector reads its Lighthouse token from
 `/etc/otelcol-contrib/lighthouse-token`, which is not tracked.
 
+The registration broker also sends best-effort OTLP/HTTP logs to the local
+collector at `127.0.0.1:4318/v1/logs`, using its existing Lighthouse exporter
+and token. It records independent `start` and `end` events for
+`registration.request_code`, `registration.verify_code`,
+`registration.validate_key`, `registration.provision`, `misty.email_start`,
+`misty.email_confirm`, `misty.eligibility`, and, when enabled,
+`misty.compute_access`. Terminal outcomes are `success`, `rejected` (HTTP 4xx),
+or `error`. Provisioning events mean key registration was attempted; only a
+successful end confirms it, and repeats are not distinguished from first-time
+signups. A successful keyless verification is not a signup. Requests and
+verifications have separate random trace IDs, and events have random IDs. They contain no
+email, name, IP address, person or challenge ID, code, key, fingerprint, or
+error message. Validation rejected before the broker is not recorded.
+
+Delivery is asynchronous and bounded per broker process. The collector handles
+downstream retries; records can be lost if the local collector is unavailable,
+the queue fills, or the process exits. Delivery failures and shutdown drops are
+logged to the registration journal, not retried across broker processes. Missing
+events do not establish that an operation did not happen. To disable these
+events, set `RAIN_REGISTRATION_TELEMETRY=0` in
+`/etc/misty-slurm-sync/sync.env`; new broker instances read the setting. They
+are not sent to Misty and fake-mode registrations do not emit them.
+
 ## Member firewall
 
 | File | Path on `utmist-z1OPA08` |

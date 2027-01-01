@@ -10,6 +10,7 @@ import sys
 from fastapi import HTTPException
 
 import rain
+from rain.telemetry import RegistrationTelemetry
 from rain.web import (
     Approval, Challenge, DEFAULT_ACCOUNT, DEFAULT_CLUSTER, DEFAULT_ENVIRONMENT,
     DEFAULT_GATEWAY_URL, EmailRequest, MistyClient, Registration, Status, Verification,
@@ -41,7 +42,7 @@ def dispatch(access, message):
     raise ValueError("unsupported operation")
 
 
-def configured_registration():
+def configured_registration(telemetry=None):
     return Registration(
         MistyClient(os.environ.get("MISTY_GATEWAY_URL", DEFAULT_GATEWAY_URL),
                     os.environ.get("MISTY_GATEWAY_API_KEY", ""),
@@ -49,6 +50,7 @@ def configured_registration():
         os.environ.get("SLURM_CLUSTER", DEFAULT_CLUSTER), os.environ.get("SLURM_ACCOUNT", DEFAULT_ACCOUNT),
         os.environ.get("RAIN_KEYS_DIR", rain.DEFAULT_KEYS_DIR),
         bans=os.environ.get("MISTY_COMPUTE_BANS") == "1",
+        telemetry=telemetry,
     )
 
 
@@ -95,4 +97,14 @@ class BrokerClient:
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
-    serve_one(configured_registration(), sys.stdin.buffer, sys.stdout.buffer)
+    telemetry = None
+    if os.environ.get("RAIN_REGISTRATION_TELEMETRY", "1") == "1":
+        try:
+            telemetry = RegistrationTelemetry()
+        except Exception:
+            logging.warning("Registration telemetry could not start")
+    try:
+        serve_one(configured_registration(telemetry), sys.stdin.buffer, sys.stdout.buffer)
+    finally:
+        if telemetry:
+            telemetry.close()

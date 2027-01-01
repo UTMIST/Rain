@@ -93,10 +93,14 @@ flock -x 9
 detach_image() {
   if [[ -f "${IMAGE_TARGET}" ]]; then
     local state
-    if state=$(portablectl is-attached "${IMAGE_TARGET}"); then
+    if ! state=$(portablectl is-attached "${IMAGE_TARGET}"); then
+      echo "Could not determine attachment state for ${IMAGE_TARGET}" >&2
+      return 1
+    fi
+    if [[ "${state}" == attached || "${state}" == running ]]; then
       portablectl detach --now --enable "${IMAGE_TARGET}"
     elif [[ "${state}" != detached ]]; then
-      echo "Could not determine attachment state for ${IMAGE_TARGET}" >&2
+      echo "Could not determine attachment state for ${IMAGE_TARGET}: ${state}" >&2
       return 1
     fi
   fi
@@ -217,7 +221,8 @@ fi
 TARGET_COMMIT="$(git -C "${SRC_DIR}" rev-parse HEAD)"
 if [[ "${AUTO_UPDATE}" -eq 1 && -r "${DEPLOYED_COMMIT_FILE}" ]] \
     && [[ "$(cat "${DEPLOYED_COMMIT_FILE}")" == "${TARGET_COMMIT}" ]] \
-    && portablectl is-attached "${IMAGE_TARGET}" >/dev/null \
+    && { [[ "$(portablectl is-attached "${IMAGE_TARGET}")" == attached ]] \
+         || [[ "$(portablectl is-attached "${IMAGE_TARGET}")" == running ]]; } \
     && systemctl is-active --quiet rain-offboard.timer; then
   echo "--> Rain is already up to date (${TARGET_COMMIT}); nothing to do."
   exit 0

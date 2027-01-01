@@ -1,6 +1,7 @@
 """Rain's FastAPI access portal and JSON API."""
 
 import argparse
+from contextlib import nullcontext
 from ipaddress import ip_address
 import json
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request as GatewayRequest, build_opener
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -140,12 +141,16 @@ class Error(BaseModel):
 class Registration:
     """Perform each gateway and identity check inside the provisioning boundary."""
 
-    def __init__(self, misty, cluster, account, keys_dir, provisioner=None, bans=False):
+    def __init__(self, misty, cluster, account, keys_dir, provisioner=None, bans=False, telemetry=None):
         self.misty = misty
         self.target = {"cluster": cluster, "account": account}
         self.keys_dir = keys_dir
         self.provisioner = provisioner
         self.bans = bans  # Whether this gateway and key report Misty's compute bans.
+        self.telemetry = telemetry
+
+    def observe(self, operation, trace):
+        return self.telemetry.operation(operation, trace) if self.telemetry else nullcontext()
 
     def status(self) -> Status:
         try:
@@ -155,9 +160,12 @@ class Registration:
             return Status(ok=False, error=exc.detail, environment=self.misty.environment, **self.target)
 
     def request_code(self, data: EmailRequest, address: str) -> Challenge:
-        return gateway_data(Challenge, self.misty.request("/v1/auth/email/start", {
-            "email": data.email.lower(), "client_ip": address,
-        }))
+        trace = uuid4().hex
+        with self.observe("registration.request_code", trace):
+            with self.observe("misty.email_start", trace):
+                return gateway_data(Challenge, self.misty.request("/v1/auth/email/start", {
+                    "email": data.email.lower(), "client_ip": address,
+                }))
 
     def lookup(self, model, person_id, resource):
         result = gateway_data(model, self.misty.request(f"/v1/auth/people/{person_id}/{resource}"))
@@ -172,31 +180,42 @@ class Registration:
         return self.lookup(ComputeAccess, person_id, "compute-access")
 
     def verify_code(self, data: Verification, address: str) -> Approval:
+        trace = uuid4().hex
+        with self.observe("registration.verify_code", trace):
+            return self._verify_code(data, address, trace)
+
+    def _verify_code(self, data: Verification, address: str, trace: str) -> Approval:
         key = fingerprint = None
         if data.ssh_public_key is not None:
-            valid, error, key, fingerprint = rain.validate_ssh_public_key(data.ssh_public_key)
-            if not valid:
-                raise HTTPException(400, error)
-        person = gateway_data(Confirmation, self.misty.request("/v1/auth/email/confirm", {
-            "challenge_id": str(data.challenge_id), "code": data.code, "client_ip": address,
-        }))
-        if person.issuer != f"misty:{self.misty.environment}":
-            raise HTTPException(403, "Unexpected authentication issuer.")
-        if not self.eligibility(person.person_id).active:
-            raise HTTPException(403, "Misty account is not currently active.")
-        if self.bans and self.compute_access(person.person_id).banned:
-            raise HTTPException(403, "Your compute access is suspended. Contact a UTMIST admin.")
+            with self.observe("registration.validate_key", trace):
+                valid, error, key, fingerprint = rain.validate_ssh_public_key(data.ssh_public_key)
+                if not valid:
+                    raise HTTPException(400, error)
+        with self.observe("misty.email_confirm", trace):
+            person = gateway_data(Confirmation, self.misty.request("/v1/auth/email/confirm", {
+                "challenge_id": str(data.challenge_id), "code": data.code, "client_ip": address,
+            }))
+            if person.issuer != f"misty:{self.misty.environment}":
+                raise HTTPException(403, "Unexpected authentication issuer.")
+        with self.observe("misty.eligibility", trace):
+            if not self.eligibility(person.person_id).active:
+                raise HTTPException(403, "Misty account is not currently active.")
+        if self.bans:
+            with self.observe("misty.compute_access", trace):
+                if self.compute_access(person.person_id).banned:
+                    raise HTTPException(403, "Your compute access is suspended. Contact a UTMIST admin.")
         if key:
-            try:
-                backend = self.provisioner or rain
-                username = backend.register_key(
-                    person.person_id, data.name, key=key, keys_dir=self.keys_dir, email=person.email, **self.target,
-                )
-            except rain.UserConflict as exc:
-                raise HTTPException(409, str(exc)) from exc
-            except (OSError, rain.SyncError) as exc:
-                rain.LOG.error("Could not provision access for %s: %s", person.person_id, exc)
-                raise HTTPException(503, "Could not provision Slurm access. Request a new code to retry.") from exc
+            with self.observe("registration.provision", trace):
+                try:
+                    backend = self.provisioner or rain
+                    username = backend.register_key(
+                        person.person_id, data.name, key=key, keys_dir=self.keys_dir, email=person.email, **self.target,
+                    )
+                except rain.UserConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
+                except (OSError, rain.SyncError) as exc:
+                    rain.LOG.error("Could not provision access for %s: %s", person.person_id, exc)
+                    raise HTTPException(503, "Could not provision Slurm access. Request a new code to retry.") from exc
         else:
             backend = self.provisioner or rain
             username = backend.provisioned_username(person.person_id, name=data.name)

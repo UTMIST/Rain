@@ -5,6 +5,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+import pytest
+
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 
@@ -43,8 +45,19 @@ def test_update_source_health_and_rollback(tmp_path):
         "nix": 'cp "$HOST/revision" "$HOST/out/rain_test.raw"; echo "$HOST/out"',
         "portablectl": """
             case "$1" in
-              is-attached) if [[ ! -e "$HOST/attached" ]]; then echo detached; exit 1; fi ;;
-              detach) rm -f "$HOST/attached" "$HOST/active" ;;
+              is-attached)
+                if [[ -e "$HOST/attachment-state" ]]; then
+                  state=$(cat "$HOST/attachment-state")
+                elif [[ -e "$HOST/attached" ]]; then
+                  state=running
+                else
+                  state=detached
+                fi
+                echo "$state"
+                [[ "$state" != detached ]] ;;
+              detach)
+                test -e "$HOST/attached"
+                rm -f "$HOST/attached" "$HOST/active" ;;
               attach)
                 touch "$HOST/attached"
                 if grep -qx interrupt "$HOST/var/lib/portables/rain.raw"; then
@@ -101,6 +114,21 @@ def test_update_source_health_and_rollback(tmp_path):
     assert key_store_config.read_text().strip() == str(image_keys_dir)
     assert all("BindPaths=" not in drop_in.read_text() for drop_in in drop_ins)
 
+    # A detached image has a nonzero is-attached exit status, but is recoverable.
+    (tmp_path / "attached").unlink()
+    active.unlink()
+    result = run(installed, "--auto")
+    assert result.returncode == 0, result.stderr
+    assert active.exists()
+
+    # Every attached state should take the up-to-date fast path.
+    for state in ("attached", "attached-runtime", "enabled", "enabled-runtime", "running", "running-runtime"):
+        (tmp_path / "attachment-state").write_text(state)
+        result = run(installed, "--auto")
+        assert result.returncode == 0, result.stderr
+        assert "nothing to do" in result.stdout
+    (tmp_path / "attachment-state").unlink()
+
     keys_dir = tmp_path / "srv/rain-keys"
     config_env.write_text(f'RAIN_KEYS_DIR="{keys_dir}/"\n')
     revision.write_text("bad\n")
@@ -150,6 +178,38 @@ def test_update_source_health_and_rollback(tmp_path):
     assert active.exists()
     assert key_store_config.read_text().strip() == str(keys_dir)
     assert all(binding in drop_in.read_text().splitlines() for drop_in in drop_ins)
+
+
+@pytest.mark.parametrize(("state", "status", "expected"), [
+    ("attached", 0, "attached"),
+    ("attached-runtime", 0, "attached"),
+    ("enabled", 0, "attached"),
+    ("enabled-runtime", 0, "attached"),
+    ("running", 0, "attached"),
+    ("running-runtime", 0, "attached"),
+    ("detached", 1, "detached"),
+    ("detached", 0, None),
+    ("running", 1, None),
+    ("unknown", 0, None),
+    ("", 1, None),
+])
+def test_attachment_state_checks_output_and_exit_status(tmp_path, state, status, expected):
+    script = (DEPLOY / "deploy.sh").read_text()
+    function = script.split("attachment_state() {", 1)[1].split("\ndetach_image() {", 1)[0]
+    portablectl = tmp_path / "portablectl"
+    portablectl.write_text(f"#!{shutil.which('bash')}\nprintf '%s\\n' \"$STATE\"\nexit \"$STATUS\"\n")
+    portablectl.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-c", f'IMAGE_TARGET=/image.raw\nattachment_state() {{{function}\nattachment_state'],
+        capture_output=True, text=True,
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "STATE": state, "STATUS": str(status)},
+    )
+    if expected is None:
+        assert result.returncode != 0
+        assert "Could not determine attachment state" in result.stderr
+    else:
+        assert result.returncode == 0
+        assert result.stdout.strip() == expected
 
 
 def test_host_rain_command_runs_only_member_commands(tmp_path):
